@@ -29,43 +29,36 @@ pub fn collide_and_slide(
     let mut new_position = old_position;
     let mut remaining_distance = distance;
     let mut new_velocity = old_velocity + velocity_delta;
-    let mut remaining_percent = 1.0;
 
     for _ in 0..MAX_SLIDE_ITERATIONS {
-        let (next_position, wall_normal, percent) = detect_collision(
-            remaining_percent,
+        let ending = new_position + remaining_distance;
+        let (next_position, wall_normal) = detect_collision(
             world,
             center,
             new_position,
             remaining_distance,
+            ending,
             collision_deltas,
         );
         new_position = next_position;
         new_velocity -= new_velocity.dot(wall_normal) * wall_normal;
+        remaining_distance = ending - new_position;
         remaining_distance -= remaining_distance.dot(wall_normal) * wall_normal;
-        remaining_percent -= percent;
-        if remaining_percent <= 0.0 {
-            break;
-        }
     }
     (new_position, new_velocity)
 }
 
 /// Moves an entity `distance` from `start`, stopping just short of the first wall it touches.
 fn detect_collision(
-    remaining_percent: f32,
     world: &World,
     center: &WorldCoordinate,
     starting: Vector2d<Length>,
     distance: Vector2d<Length>,
+    ending: Vector2d<Length>,
     collision_deltas: CollisionDeltas,
-) -> (Vector2d<Length>, Vector2d<Ratio>, f32) {
+) -> (Vector2d<Length>, Vector2d<Ratio>) {
     let tile_size = world.tile_size();
     let half_tile_size = tile_size / 2.0;
-    // Positions are measured from the center of the center tile, so the tile `x` tiles over and
-    // `y` tiles up from it has its center at `(x, y) * tile_size`. Tiles are found by whole-tile
-    // counts from the center tile, so no position is ever converted back into a tile coordinate.
-    let ending = starting + distance;
 
     // Every tile the entity could touch lies between the tiles it starts and ends in, widened
     // by how many tiles the entity itself spans.
@@ -86,7 +79,7 @@ fn detect_collision(
     let max_y = half_tile_size - collision_deltas.bottom;
     let max_corner = Vector2d::from_x_y(max_x, max_y);
 
-    let mut min_percent = remaining_percent;
+    let mut min_percent = 1.0;
     // Stays zero when nothing is hit, which leaves the velocity and remaining distance untouched.
     let mut wall_normal = to_wall_normal(0.0, 0.0);
     for tile_y in min_tile_y..=max_tile_y {
@@ -150,7 +143,7 @@ fn detect_collision(
         }
     }
     let actual_end = starting + distance * min_percent;
-    (actual_end, wall_normal, min_percent)
+    (actual_end, wall_normal)
 }
 
 /// Tests whether a move crosses a wall running parallel to the y-axis at `wall_x`, between
