@@ -1,7 +1,7 @@
 use crate::application_error::{ApplicationError, Result};
 use crate::point_2d::Point2d;
 use serde::{Deserialize, Serialize};
-use std::ops::{Add, Sub};
+use std::ops::{Add, Div, Sub};
 
 #[derive(Debug, Serialize, Deserialize, Copy, Clone)]
 pub struct Rectangle<T> {
@@ -231,6 +231,24 @@ where
             left: Default::default(),
             bottom: Default::default(),
             right: Default::default(),
+        }
+    }
+}
+
+impl<T> Rectangle<T>
+where
+    T: Div<f32, Output = T> + Add<T, Output = T> + Sub<T, Output = T> + Copy,
+{
+    #[inline]
+    #[must_use]
+    pub fn from_center_height_width(center: Point2d<T>, height: T, width: T) -> Self {
+        let half_height = height / 2.0;
+        let half_width = width / 2.0;
+        Self {
+            top: center.y() + half_height,
+            right: center.x() + half_width,
+            bottom: center.y() - half_height,
+            left: center.x() - half_width,
         }
     }
 }
