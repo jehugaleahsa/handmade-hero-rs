@@ -1,7 +1,5 @@
 use crate::chunk::Chunk;
 use crate::chunk_key::ChunkKey;
-use crate::tile_type::TileType;
-use crate::world_coordinate::WorldCoordinate;
 use handmade_hero_interface::units::si::length::Length;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -61,40 +59,9 @@ impl World {
         }
     }
 
-    #[must_use]
-    pub fn is_traversable(&self, coordinate: &WorldCoordinate) -> bool {
-        self.get_chunk(coordinate.chunk_key())
-            .and_then(|m| m.get(coordinate.tile_y(), coordinate.tile_x()))
-            .is_some_and(TileType::is_traversable)
-    }
-
     #[inline]
     #[must_use]
     pub fn get_chunk(&self, key: ChunkKey) -> Option<&Chunk> {
         self.chunks.get(&key)
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn get_chunk_mut(&mut self, key: ChunkKey) -> Option<&mut Chunk> {
-        self.chunks.get_mut(&key)
-    }
-
-    pub fn ensure_chunks(
-        &mut self,
-        min: ChunkKey,
-        max: ChunkKey,
-        initializer: impl Fn(&mut Self, ChunkKey),
-    ) {
-        debug_assert_eq!(min.z(), max.z());
-        let z = min.z();
-        for y in min.y()..=max.y() {
-            for x in min.x()..=max.x() {
-                let key = ChunkKey::at_x_y_z(x, y, z);
-                if let (_, true) = self.add_chunk(key) {
-                    initializer(self, key);
-                }
-            }
-        }
     }
 }

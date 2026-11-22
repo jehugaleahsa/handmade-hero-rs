@@ -3,7 +3,10 @@ use handmade_hero_interface::{
     vector_2d::Vector2d,
 };
 
-use crate::{collision_deltas::CollisionDeltas, world::World, world_coordinate::WorldCoordinate};
+use crate::{
+    collision_deltas::CollisionDeltas, entity::Entity, high_entity::HighEntity,
+    plugin_game_state::PluginGameState,
+};
 use uom::{
     num_traits::Zero,
     si::{f32::Ratio, length::meter, ratio::ratio},
@@ -17,133 +20,167 @@ const STOP_SHORT_FRACTION: f32 = 0.001;
 /// How far behind a wall's face an entity can start and still be stopped by that wall.
 const MAX_PENETRATION_METERS: f32 = 0.001;
 
+#[derive(Debug)]
+pub struct CollisionResult {
+    new_position: Vector2d<Length>,
+    new_velocity: Vector2d<Velocity>,
+    collided_high_entity_index: Option<usize>,
+}
+
+impl CollisionResult {
+    #[inline]
+    #[must_use]
+    pub fn new_position(&self) -> Vector2d<Length> {
+        self.new_position
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn new_velocity(&self) -> Vector2d<Velocity> {
+        self.new_velocity
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn collided_high_entity_index(&self) -> Option<usize> {
+        self.collided_high_entity_index
+    }
+}
+
 pub fn collide_and_slide(
-    world: &World,
-    center: &WorldCoordinate,
-    old_position: Vector2d<Length>,
-    old_velocity: Vector2d<Velocity>,
+    plugin_state: &PluginGameState,
+    high_entity: &HighEntity,
+    entity: &Entity,
     distance: Vector2d<Length>,
     velocity_delta: Vector2d<Velocity>,
-    collision_deltas: CollisionDeltas,
-) -> (Vector2d<Length>, Vector2d<Velocity>) {
-    let mut new_position = old_position;
+) -> CollisionResult {
+    let mut new_position = *high_entity.position();
     let mut remaining_distance = distance;
-    let mut new_velocity = old_velocity + velocity_delta;
+    let mut new_velocity = entity.velocity() + velocity_delta;
+    let collision_deltas = entity.collision().unwrap_or_default();
+    let mut collided_with = None;
 
     for _ in 0..MAX_SLIDE_ITERATIONS {
-        let ending = new_position + remaining_distance;
-        let (next_position, wall_normal) = detect_collision(
-            world,
-            center,
+        let (mut next_position, wall_normal, mut next_collided_with) = detect_collision(
+            plugin_state,
+            high_entity,
             new_position,
             remaining_distance,
-            ending,
             collision_deltas,
         );
+        let ending = new_position + remaining_distance;
+        if next_position.length_squared() > ending.length_squared() {
+            next_position = ending;
+            next_collided_with = None;
+        }
         new_position = next_position;
         new_velocity -= new_velocity.dot(wall_normal) * wall_normal;
         remaining_distance = ending - new_position;
         remaining_distance -= remaining_distance.dot(wall_normal) * wall_normal;
+        if collided_with.is_none() && next_collided_with.is_some() {
+            collided_with = next_collided_with;
+        }
     }
-    (new_position, new_velocity)
+    CollisionResult {
+        new_position,
+        new_velocity,
+        collided_high_entity_index: collided_with,
+    }
 }
 
 /// Moves an entity `distance` from `start`, stopping just short of the first wall it touches.
 fn detect_collision(
-    world: &World,
-    center: &WorldCoordinate,
+    plugin_state: &PluginGameState,
+    moving_entity: &HighEntity,
     starting: Vector2d<Length>,
     distance: Vector2d<Length>,
-    ending: Vector2d<Length>,
     collision_deltas: CollisionDeltas,
-) -> (Vector2d<Length>, Vector2d<Ratio>) {
-    let tile_size = world.tile_size();
-    let half_tile_size = tile_size / 2.0;
-
-    // Every tile the entity could touch lies between the tiles it starts and ends in, widened
-    // by how many tiles the entity itself spans.
-    let width_tiles = tiles_spanned(collision_deltas.right - collision_deltas.left, tile_size);
-    let height_tiles = tiles_spanned(collision_deltas.top - collision_deltas.bottom, tile_size);
-    let (min_tile_x, max_tile_x) = tile_range(starting.x(), ending.x(), tile_size, width_tiles);
-    let (min_tile_y, max_tile_y) = tile_range(starting.y(), ending.y(), tile_size, height_tiles);
-
-    // The Minkowski sum: instead of testing the entity's rectangle against each tile, grow the
-    // tile by the entity's shape mirrored through its center and test the entity's center point
-    // against that. The entity's right edge is what reaches a tile's left side, so the left side
-    // moves out by the right delta, and likewise for the other sides. Left and bottom deltas are
-    // negative offsets from the center, so subtracting them moves those sides outward.
-    let min_x = -half_tile_size - collision_deltas.right;
-    let min_y = -half_tile_size - collision_deltas.top;
-    let min_corner = Vector2d::from_x_y(min_x, min_y);
-    let max_x = half_tile_size - collision_deltas.left;
-    let max_y = half_tile_size - collision_deltas.bottom;
-    let max_corner = Vector2d::from_x_y(max_x, max_y);
-
+) -> (Vector2d<Length>, Vector2d<Ratio>, Option<usize>) {
     let mut min_percent = 1.0;
     // Stays zero when nothing is hit, which leaves the velocity and remaining distance untouched.
     let mut wall_normal = to_wall_normal(0.0, 0.0);
-    for tile_y in min_tile_y..=max_tile_y {
-        for tile_x in min_tile_x..=max_tile_x {
-            let tile = center.shifted_tiles(tile_x, tile_y);
-            if world.is_traversable(&tile) {
-                continue;
-            }
-            let tile_center_x = f32::from(tile_x) * tile_size;
-            let tile_center_y = f32::from(tile_y) * tile_size;
-            let tile_center = Vector2d::from_x_y(tile_center_x, tile_center_y);
-            let relative = starting - tile_center;
-            // The vertical walls are tested along x. The horizontal walls swap the axes so the
-            // same test runs along y.
-            let flipped_relative = Vector2d::from_x_y(relative.y(), relative.x());
-            let flipped_distance = Vector2d::from_x_y(distance.y(), distance.x());
-            let x_span = (min_corner.x(), max_corner.x());
-            let y_span = (min_corner.y(), max_corner.y());
-            // A wall on the minimum side faces the negative direction, and a wall on the maximum
-            // side faces the positive direction. A test only passes when its wall is closer than
-            // every wall hit so far, so each hit replaces the normal rather than adding to it.
-            if let Some(new_min_percent) = test_wall(
-                min_corner.x(),
-                -1.0,
-                y_span,
-                relative,
-                distance,
-                min_percent,
-            ) {
-                min_percent = new_min_percent;
-                wall_normal = to_wall_normal(-1.0, 0.0);
-            }
-            if let Some(new_min_percent) =
-                test_wall(max_corner.x(), 1.0, y_span, relative, distance, min_percent)
-            {
-                min_percent = new_min_percent;
-                wall_normal = to_wall_normal(1.0, 0.0);
-            }
-            if let Some(new_min_percent) = test_wall(
-                min_corner.y(),
-                -1.0,
-                x_span,
-                flipped_relative,
-                flipped_distance,
-                min_percent,
-            ) {
-                min_percent = new_min_percent;
-                wall_normal = to_wall_normal(0.0, -1.0);
-            }
-            if let Some(new_min_percent) = test_wall(
-                max_corner.y(),
-                1.0,
-                x_span,
-                flipped_relative,
-                flipped_distance,
-                min_percent,
-            ) {
-                min_percent = new_min_percent;
-                wall_normal = to_wall_normal(0.0, 1.0);
-            }
+    let mut collided_with = None;
+    for (high_entity_index, high_entity) in plugin_state.high_entities().enumerate() {
+        if std::ptr::eq(moving_entity, high_entity) {
+            // Don't collision detect with yourself!
+            continue;
+        }
+        let Some(entity) = plugin_state.entity(high_entity.index()) else {
+            continue;
+        };
+        let Some(collision) = entity.collision() else {
+            continue;
+        };
+
+        // The Minkowski sum: instead of testing the entity's rectangle against each tile, grow the
+        // tile by the entity's shape mirrored through its center and test the entity's center point
+        // against that. The entity's right edge is what reaches a tile's left side, so the left side
+        // moves out by the right delta, and likewise for the other sides. Left and bottom deltas are
+        // negative offsets from the center, so subtracting them moves those sides outward.
+        let min_x = -(collision.right + collision_deltas.right);
+        let min_y = -(collision.top + collision_deltas.top);
+        let min_corner = Vector2d::from_x_y(min_x, min_y);
+        let max_x = -(collision.left + collision_deltas.left);
+        let max_y = -(collision.bottom + collision_deltas.bottom);
+        let max_corner = Vector2d::from_x_y(max_x, max_y);
+
+        let relative = starting - *high_entity.position();
+
+        // The vertical walls are tested along x. The horizontal walls swap the axes so the
+        // same test runs along y.
+        let flipped_relative = Vector2d::from_x_y(relative.y(), relative.x());
+        let flipped_distance = Vector2d::from_x_y(distance.y(), distance.x());
+        let x_span = (min_corner.x(), max_corner.x());
+        let y_span = (min_corner.y(), max_corner.y());
+        // A wall on the minimum side faces the negative direction, and a wall on the maximum
+        // side faces the positive direction. A test only passes when its wall is closer than
+        // every wall hit so far, so each hit replaces the normal rather than adding to it.
+        if let Some(new_min_percent) = test_wall(
+            min_corner.x(),
+            -1.0,
+            y_span,
+            relative,
+            distance,
+            min_percent,
+        ) {
+            min_percent = new_min_percent;
+            wall_normal = to_wall_normal(-1.0, 0.0);
+            collided_with = Some(high_entity_index);
+        }
+        if let Some(new_min_percent) =
+            test_wall(max_corner.x(), 1.0, y_span, relative, distance, min_percent)
+        {
+            min_percent = new_min_percent;
+            wall_normal = to_wall_normal(1.0, 0.0);
+            collided_with = Some(high_entity_index);
+        }
+        if let Some(new_min_percent) = test_wall(
+            min_corner.y(),
+            -1.0,
+            x_span,
+            flipped_relative,
+            flipped_distance,
+            min_percent,
+        ) {
+            min_percent = new_min_percent;
+            wall_normal = to_wall_normal(0.0, -1.0);
+            collided_with = Some(high_entity_index);
+        }
+        if let Some(new_min_percent) = test_wall(
+            max_corner.y(),
+            1.0,
+            x_span,
+            flipped_relative,
+            flipped_distance,
+            min_percent,
+        ) {
+            min_percent = new_min_percent;
+            wall_normal = to_wall_normal(0.0, 1.0);
+            collided_with = Some(high_entity_index);
         }
     }
     let actual_end = starting + distance * min_percent;
-    (actual_end, wall_normal)
+    (actual_end, wall_normal, collided_with)
 }
 
 /// Tests whether a move crosses a wall running parallel to the y-axis at `wall_x`, between
@@ -185,43 +222,6 @@ fn test_wall(
     // on the next move, so stop just short of it.
     let new_min_percent = (percent - STOP_SHORT_FRACTION).max(0.0);
     Some(new_min_percent)
-}
-
-/// Finds the tiles, counted from the center tile, that a move along one axis from `start` to
-/// `end` could touch, widened on both sides by `margin_tiles`.
-#[inline]
-#[must_use]
-fn tile_range(start: Length, end: Length, tile_size: Length, margin_tiles: i16) -> (i16, i16) {
-    let start_tile = to_tile_index(start, tile_size);
-    let end_tile = to_tile_index(end, tile_size);
-    let min_tile = start_tile.min(end_tile) - margin_tiles;
-    let max_tile = start_tile.max(end_tile) + margin_tiles;
-    (min_tile, max_tile)
-}
-
-/// Finds how many whole tiles a length covers, rounding up.
-#[inline]
-#[must_use]
-fn tiles_spanned(length: Length, tile_size: Length) -> i16 {
-    let tiles = (length / tile_size).get::<ratio>();
-    #[expect(clippy::cast_possible_truncation)]
-    let tiles = tiles.ceil() as i16;
-    tiles
-}
-
-/// Finds which tile, counted from the center tile, holds a point at the given offset from the
-/// center tile's center.
-#[inline]
-#[must_use]
-fn to_tile_index(offset_from_tile_center: Length, tile_size: Length) -> i16 {
-    // Tile k covers [k - 0.5, k + 0.5) in tile units, including its left or bottom side and
-    // excluding its right or top side. Shifting by half a tile lines those sides up with whole
-    // numbers, so flooring lands every point, negative ones and ones exactly on a side included,
-    // in the right tile.
-    let tiles = (offset_from_tile_center / tile_size).get::<ratio>();
-    #[expect(clippy::cast_possible_truncation)]
-    let index = (tiles + 0.5).floor() as i16;
-    index
 }
 
 #[inline]

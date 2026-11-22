@@ -6,8 +6,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::{collision_deltas::CollisionDeltas, world_coordinate::WorldCoordinate};
 
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum EntityKind {
+    Player,
+    Wall,
+    Stairs,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Entity {
+    kind: EntityKind,
     coordinate: WorldCoordinate,
     velocity: Vector2d<Velocity>,
     collision: Option<CollisionDeltas>,
@@ -18,14 +26,26 @@ pub struct Entity {
 impl Entity {
     #[inline]
     #[must_use]
-    pub fn new(coordinate: WorldCoordinate, height: Length, width: Length) -> Self {
+    pub fn new(
+        kind: EntityKind,
+        coordinate: WorldCoordinate,
+        height: Length,
+        width: Length,
+    ) -> Self {
         Self {
+            kind,
             coordinate,
             velocity: Vector2d::default(),
             collision: None,
             height,
             width,
         }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn kind(&self) -> EntityKind {
+        self.kind
     }
 
     #[inline]

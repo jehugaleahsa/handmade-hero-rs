@@ -72,7 +72,11 @@ impl PluginGameState {
     }
 
     #[inline]
-    #[must_use]
+    pub fn high_entities(&self) -> impl Iterator<Item = &HighEntity> {
+        self.high_entities.iter()
+    }
+
+    #[inline]
     pub fn high_entities_mut(&mut self) -> impl Iterator<Item = &mut HighEntity> {
         self.high_entities.iter_mut()
     }
@@ -196,7 +200,7 @@ impl PluginGameState {
     }
 
     #[inline]
-    pub fn add_player(
+    pub fn add_entity_as_high(
         &mut self,
         player: Entity,
         center: &WorldCoordinate,

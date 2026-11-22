@@ -1,8 +1,8 @@
-use crate::dimensions::Dimensions;
 use crate::world::World;
 use handmade_hero_interface::rectangle::Rectangle;
 use handmade_hero_interface::units::si::length::Length;
 use handmade_hero_interface::units::si::linear_number_density::LinearNumberDensity;
+use handmade_hero_interface::vector_2d::Vector2d;
 use uom::si::ratio::ratio;
 
 /// Maps world space, measured in meters with y growing upward, onto the back buffer, measured
@@ -48,10 +48,10 @@ impl Viewport {
 
     #[inline]
     #[must_use]
-    pub fn bounds(&self) -> Dimensions {
+    pub fn bounds(&self) -> Vector2d<Length> {
         let width = self.to_meters(self.width_px);
         let height = self.to_meters(self.height_px);
-        Dimensions { width, height }
+        Vector2d::from_x_y(width, height)
     }
 
     /// The whole back buffer, in pixels.

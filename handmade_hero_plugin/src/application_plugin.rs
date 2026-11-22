@@ -1,11 +1,9 @@
 use crate::chunk_key::ChunkKey;
 use crate::collision_deltas::CollisionDeltas;
-use crate::dimensions::Dimensions;
-use crate::entity::Entity;
+use crate::entity::{Entity, EntityKind};
 use crate::high_entity::HighEntity;
 use crate::image::Image;
 use crate::player::Player;
-use crate::tile_type::TileType;
 use crate::viewport::Viewport;
 use crate::world::World;
 use crate::world_coordinate::WorldCoordinate;
@@ -27,6 +25,7 @@ use handmade_hero_interface::key::Key;
 use handmade_hero_interface::monitor::Monitor;
 use handmade_hero_interface::monitor_mode::MonitorMode;
 use handmade_hero_interface::plugin_state::PluginState;
+use handmade_hero_interface::point_2d::Point2d;
 use handmade_hero_interface::rectangle::Rectangle;
 #[allow(unused)]
 use handmade_hero_interface::stereo_sample::StereoSample;
@@ -262,7 +261,7 @@ impl ApplicationPlugin {
         let player = Self::create_player(plugin_state, back_buffer);
         let center = Self::view_center(plugin_state).clone();
         let tile_size = plugin_state.world().tile_size();
-        plugin_state.add_player(player, &center, tile_size)
+        plugin_state.add_entity_as_high(player, &center, tile_size)
     }
 
     fn create_player(plugin_state: &PluginGameState, back_buffer: &BackBuffer) -> Entity {
@@ -287,29 +286,55 @@ impl ApplicationPlugin {
             right,
         };
 
-        let mut player = Entity::new(position, height, width);
+        let mut player = Entity::new(EntityKind::Player, position, height, width);
         player.set_collision(deltas);
         player
     }
 
     fn ensure_chunks(plugin_state: &mut PluginGameState, viewport: &Viewport) {
         let center = Self::view_center(plugin_state).clone();
-        let Dimensions { width, height } = viewport.bounds();
+        let [width, height] = viewport.bounds().values();
         // We give ourselves an extra tile of margin on either side
         let tile_size = plugin_state.world().tile_size();
         let margin = Vector2d::from_x_y(width, height) / 2.0 + Vector2d::splat(tile_size);
         let bottom_left = center.shifted(-margin, tile_size).chunk_key();
         let top_right = center.shifted(margin, tile_size).chunk_key();
-        let world = plugin_state.world_mut();
-        world.ensure_chunks(bottom_left, top_right, chunk_generation::initialize_chunk);
+        Self::ensure_level_chunks(
+            plugin_state,
+            bottom_left,
+            top_right,
+            chunk_generation::initialize_chunk,
+        );
 
         // For now, let's just also create tiles on both floors
         let chunk_z = center.chunk_key().z();
         let z_delta = chunk_generation::find_delta_z(chunk_z);
         let bottom_left = bottom_left.shifted(0, 0, z_delta);
         let top_right = top_right.shifted(0, 0, z_delta);
-        let world = plugin_state.world_mut();
-        world.ensure_chunks(bottom_left, top_right, chunk_generation::initialize_chunk);
+        Self::ensure_level_chunks(
+            plugin_state,
+            bottom_left,
+            top_right,
+            chunk_generation::initialize_chunk,
+        );
+    }
+
+    fn ensure_level_chunks(
+        plugin_state: &mut PluginGameState,
+        min: ChunkKey,
+        max: ChunkKey,
+        initializer: impl Fn(&mut PluginGameState, ChunkKey),
+    ) {
+        debug_assert_eq!(min.z(), max.z());
+        let z = min.z();
+        for y in min.y()..=max.y() {
+            for x in min.x()..=max.x() {
+                let key = ChunkKey::at_x_y_z(x, y, z);
+                if let (_, true) = plugin_state.world_mut().add_chunk(key) {
+                    initializer(plugin_state, key);
+                }
+            }
+        }
     }
 
     fn render_chunk(
@@ -324,7 +349,7 @@ impl ApplicationPlugin {
         let half_tile_size = tile_size / 2.0;
         let center = Self::view_center(plugin_state);
         let (center_x_offset, center_y_offset) = center.tile_offset().to_tuple();
-        let Dimensions { width, height } = viewport.bounds();
+        let [width, height] = viewport.bounds().values();
         let tiles_x = Self::tiles_to_edge(width / 2.0, tile_size);
         let tiles_y = Self::tiles_to_edge(height / 2.0, tile_size);
         for tiles_up in -tiles_y..=tiles_y {
@@ -369,24 +394,18 @@ impl ApplicationPlugin {
     ) -> Color<f32> {
         let world = plugin_state.world();
         let tile = world.get_chunk(chunk_key).map(|c| c[(tile_y, tile_x)]);
-        if let Some(tile) = tile {
+        if tile.is_some() {
             let is_player_coordinate = plugin_state.players().any(|p| {
                 let coordinate = p.coordinate();
                 chunk_key == coordinate.chunk_key()
                     && tile_y == coordinate.tile_y()
                     && tile_x == coordinate.tile_x()
             });
-            if is_player_coordinate {
-                return Color::from(Color::from_rgb(0x00, 0x00, 0x00));
-            } else if tile == TileType::Floor {
-                return Color::from(Color::from_rgb(0xCC, 0xCC, 0xCC));
-            } else if tile == TileType::Door {
-                return Color::from(Color::from_rgb(0xBB, 0xBB, 0xBB));
-            } else if tile == TileType::Wall {
-                return Color::from(Color::from_rgb(0xFF, 0xFF, 0xFF));
-            } else if tile.is_stairs() {
-                return Color::from(Color::from_rgb(0xAA, 0xAA, 0xAA));
-            }
+            return if is_player_coordinate {
+                Color::from(Color::from_rgb(0x00, 0x00, 0x00))
+            } else {
+                Color::from(Color::from_rgb(0xCC, 0xCC, 0xCC))
+            };
         }
         // Fallback color
         Color::from(Color::from_rgb(0xCC, 0x00, 0xCC))
@@ -420,7 +439,6 @@ impl ApplicationPlugin {
                         let old_coordinate = player.entity().coordinate().clone();
                         Self::update_high_entity(player.high_entity(), new_position);
                         Self::update_entity(player.entity(), &new_coordinate, new_velocity);
-                        self.render_player(plugin_state, viewport, buffer, &new_coordinate);
                         if let Some(offset) =
                             Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
                         {
@@ -446,7 +464,6 @@ impl ApplicationPlugin {
                     let old_coordinate = player.entity().coordinate().clone();
                     Self::update_high_entity(player.high_entity(), new_position);
                     Self::update_entity(player.entity(), &new_coordinate, new_velocity);
-                    self.render_player(plugin_state, viewport, buffer, &new_coordinate);
                     if let Some(offset) =
                         Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
                     {
@@ -455,6 +472,54 @@ impl ApplicationPlugin {
                 }
             }
         }
+
+        let mut sorted_entities: Vec<&HighEntity> = plugin_state.high_entities().collect();
+        sorted_entities.sort_by(|x, y| x.position().y().partial_cmp(&y.position().y()).unwrap());
+        for high_entity in sorted_entities {
+            if let Some(entity) = plugin_state.entity(high_entity.index()) {
+                match entity.kind() {
+                    EntityKind::Player => {
+                        self.render_player(viewport, buffer, *high_entity.position());
+                    }
+                    EntityKind::Stairs => {
+                        let color = Color::from_rgb(0xAA, 0xAA, 0xAA);
+                        Self::render_tile(
+                            viewport,
+                            buffer,
+                            plugin_state.world(),
+                            high_entity,
+                            color,
+                        );
+                    }
+                    EntityKind::Wall => {
+                        let color = Color::from_rgb(0xFF, 0xFF, 0xFF);
+                        Self::render_tile(
+                            viewport,
+                            buffer,
+                            plugin_state.world(),
+                            high_entity,
+                            color,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn render_tile(
+        viewport: &Viewport,
+        buffer: &mut BackBuffer,
+        world: &World,
+        high_entity: &HighEntity,
+        color: Color<u8>,
+    ) {
+        let [x, y] = high_entity.position().values();
+        let center = Point2d::from_x_y(x, y);
+        let tile_size = world.tile_size();
+        let rectangle = Rectangle::from_center_height_width(center, tile_size, tile_size);
+        let rectangle = viewport.to_buffer_rectangle(&rectangle);
+        let pixels = buffer.pixels_mut();
+        let _ = Self::render_rectangle(viewport, &rectangle, color, pixels);
     }
 
     fn update_zoom(
@@ -497,33 +562,33 @@ impl ApplicationPlugin {
         let (position_delta, velocity_delta, provided) =
             Self::calculate_deltas(game_state, entity, controller);
 
-        let center = Self::view_center(plugin_state);
-        let old_coordinate = entity.coordinate().clone();
         let tile_size = plugin_state.world().tile_size();
-        let player_collision = entity.collision().unwrap_or_default();
         let high_entity = player.high_entity();
-        let (new_position, new_velocity) = collision_detection::collide_and_slide(
-            plugin_state.world(),
-            center,
-            *high_entity.position(),
-            entity.velocity(),
+        let old_coordinate = entity.coordinate();
+        let collision_result = collision_detection::collide_and_slide(
+            plugin_state,
+            high_entity,
+            entity,
             position_delta,
             velocity_delta,
-            player_collision,
         );
+        let new_position = collision_result.new_position();
+        let center = Self::view_center(plugin_state);
         let mut new_coordinate = center.shifted(new_position, tile_size);
-
-        if let Some(stairs) = Self::find_stairs(plugin_state.world(), &new_coordinate)
-            && !old_coordinate.is_same_tile(&new_coordinate)
+        if !old_coordinate.is_same_tile(&new_coordinate)
+            && let Some(high_entity_index) = collision_result.collided_high_entity_index()
+            && let Some(high_entity) = plugin_state.high_entity(high_entity_index)
+            && let Some(entity) = plugin_state.entity(high_entity.index())
+            && entity.kind() == EntityKind::Stairs
         {
             let player_z = old_coordinate.chunk_key().z();
-            if player_z == 0 && stairs == TileType::UpStairs {
+            if player_z == 0 {
                 new_coordinate = new_coordinate.elevated(1);
-            } else if player_z == 1 && stairs == TileType::DownStairs {
+            } else if player_z == 1 {
                 new_coordinate = new_coordinate.elevated(-1);
             }
         }
-
+        let new_velocity = collision_result.new_velocity();
         (new_coordinate, new_position, new_velocity, provided)
     }
 
@@ -590,13 +655,6 @@ impl ApplicationPlugin {
         plugin_state.camera_position()
     }
 
-    fn find_stairs(world: &World, coordinates: &WorldCoordinate) -> Option<TileType> {
-        world
-            .get_chunk(coordinates.chunk_key())
-            .and_then(|c| c.get(coordinates.tile_y(), coordinates.tile_x()))
-            .filter(|t| t.is_stairs())
-    }
-
     fn update_high_entity(entity: &mut HighEntity, new_position: Vector2d<Length>) {
         *entity.position_mut() = new_position;
     }
@@ -612,17 +670,13 @@ impl ApplicationPlugin {
 
     fn render_player(
         &self,
-        plugin_state: &PluginGameState,
         viewport: &Viewport,
         buffer: &mut BackBuffer,
-        coordinate: &WorldCoordinate,
+        position: Vector2d<Length>,
     ) {
         let Some(ref image) = self.player_image else {
             return;
         };
-        let center = Self::view_center(plugin_state);
-        let tile_size = plugin_state.world().tile_size();
-        let delta = coordinate.distance_to(center, tile_size);
         #[expect(clippy::cast_precision_loss)]
         let height = viewport.to_meters(image.buffer().height_px() as f32);
         #[expect(clippy::cast_precision_loss)]
@@ -633,8 +687,8 @@ impl ApplicationPlugin {
         let x_alignment = viewport.to_meters(image.offset_px().x() as f32);
         #[expect(clippy::cast_precision_loss)]
         let y_alignment = viewport.to_meters(image.offset_px().y() as f32);
-        let left = delta.x() - x_alignment;
-        let bottom = delta.y() - y_alignment;
+        let left = position.x() - x_alignment;
+        let bottom = position.y() - y_alignment;
         let rectangle = Rectangle::new(bottom, left, height, width);
         let rectangle = viewport.to_buffer_rectangle(&rectangle);
         #[expect(clippy::cast_possible_truncation)]
@@ -658,7 +712,7 @@ impl ApplicationPlugin {
 
         // All high entities are adjusted by the same offset from the old and new coordinates.
         let tile_size = plugin_state.world().tile_size();
-        let offset = new_coordinate.distance_to(&old_coordinate, tile_size);
+        let offset = new_coordinate.distance_to(old_coordinate, tile_size);
         Some(offset)
     }
 
@@ -667,6 +721,7 @@ impl ApplicationPlugin {
         for high_entity in plugin_state.high_entities_mut() {
             *high_entity.position_mut() += offset;
         }
+        // TODO - move entities in and out of high framerate
     }
 
     fn render_rectangle(
