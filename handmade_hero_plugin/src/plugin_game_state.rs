@@ -218,7 +218,7 @@ impl PluginGameState {
         tile_size: Length,
     ) -> usize {
         let entity = &self.entities[entity_index];
-        let position = entity.coordinate().distance_to(center, tile_size);
+        let position = center.distance_to(entity.coordinate(), tile_size);
         let high_entity = HighEntity::new(entity_index, position);
         let high_entity_index = self.high_entities.len();
         self.high_entities.push(high_entity);

@@ -106,7 +106,6 @@ dependencies = [
 name = "handmade_hero_interface"
 version = "0.1.0"
 dependencies = [
- "bincode",
  "erased-serde",
  "serde",
  "smallvec",
@@ -118,7 +117,6 @@ dependencies = [
 name = "handmade_hero_plugin"
 version = "0.1.0"
 dependencies = [
- "bincode",
  "erased-serde",
  "handmade_hero_interface",
  "image",

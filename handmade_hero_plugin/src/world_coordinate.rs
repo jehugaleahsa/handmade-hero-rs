@@ -221,16 +221,27 @@ impl WorldCoordinate {
         WorldCoordinate::new_internal(chunk_key, chunk_coordinate, self.rows, self.columns)
     }
 
-    // The distance between two coordinates in the same chunk
+    // The distance between two coordinates, ignoring z
     #[must_use]
     pub fn distance_to(&self, other: &Self, tile_size: Length) -> Vector2d<Length> {
+        let from_chunk =
+            Vector2d::from_x_y(f32::from(self.chunk_key.x()), f32::from(self.chunk_key.y()));
+        let to_chunk = Vector2d::from_x_y(
+            f32::from(other.chunk_key.x()),
+            f32::from(other.chunk_key.y()),
+        );
+        let chunk_delta = to_chunk - from_chunk;
+        let chunk_width = chunk_delta.x() * f32::from(self.columns) * tile_size;
+        let chunk_height = chunk_delta.y() * f32::from(self.rows) * tile_size;
+        let chunk_distance = Vector2d::from_x_y(chunk_width, chunk_height);
         let from_coordinate = Point2d::<f32>::from(self.chunk_coordinate.offset());
         let to_coordinate = Point2d::<f32>::from(other.chunk_coordinate.offset());
-        let tile_distance = from_coordinate - to_coordinate;
-        let tile_delta = tile_distance * tile_size;
-        let inner_delta =
-            self.chunk_coordinate.tile_offset() - other.chunk_coordinate.tile_offset();
-        tile_delta + inner_delta
+        let tile_delta = to_coordinate - from_coordinate;
+        let tile_distance = tile_delta * tile_size;
+        let from_offset = self.chunk_coordinate.tile_offset();
+        let to_offset = other.chunk_coordinate.tile_offset();
+        let inner_distance = to_offset - from_offset;
+        chunk_distance + tile_distance + inner_distance
     }
 }
 
@@ -293,5 +304,43 @@ mod tests {
         assert_eq!(shifted.chunk_key(), ChunkKey::at_x_y_z(-1, 1, 0));
         assert_eq!(shifted.tile_x(), 15);
         assert_eq!(shifted.tile_y(), 2);
+    }
+
+    #[test]
+    fn test_distance_between_same_tile_in_neighboring_chunks_horizontal() {
+        const ROWS: u8 = 9;
+        const COLUMNS: u8 = 17;
+        let chunk_coordinate = ChunkCoordinate::default();
+        let left_key = ChunkKey::at_x_y_z(-1, 0, 0);
+        let left = WorldCoordinate::new_internal(left_key, chunk_coordinate, ROWS, COLUMNS);
+        let right_key = ChunkKey::at_x_y_z(0, 0, 0);
+        let right = WorldCoordinate::new_internal(right_key, chunk_coordinate, ROWS, COLUMNS);
+        let tile_size = Length::new::<meter>(1.4);
+        let left_to_right = left.distance_to(&right, tile_size);
+        let shifted_right = left.shifted(left_to_right, tile_size);
+        assert!(shifted_right.is_same_tile(&right));
+
+        let right_to_left = right.distance_to(&left, tile_size);
+        let shifted_left = right.shifted(right_to_left, tile_size);
+        assert!(shifted_left.is_same_tile(&left));
+    }
+
+    #[test]
+    fn test_distance_between_same_tile_in_neighboring_chunks_vertical() {
+        const ROWS: u8 = 9;
+        const COLUMNS: u8 = 17;
+        let chunk_coordinate = ChunkCoordinate::default();
+        let bottom_key = ChunkKey::at_x_y_z(0, -1, 0);
+        let bottom = WorldCoordinate::new_internal(bottom_key, chunk_coordinate, ROWS, COLUMNS);
+        let top_key = ChunkKey::at_x_y_z(0, 0, 0);
+        let top = WorldCoordinate::new_internal(top_key, chunk_coordinate, ROWS, COLUMNS);
+        let tile_size = Length::new::<meter>(1.4);
+        let bottom_to_top = bottom.distance_to(&top, tile_size);
+        let shifted_up = bottom.shifted(bottom_to_top, tile_size);
+        assert!(shifted_up.is_same_tile(&top));
+
+        let top_to_bottom = top.distance_to(&bottom, tile_size);
+        let shifted_down = top.shifted(top_to_bottom, tile_size);
+        assert!(shifted_down.is_same_tile(&bottom));
     }
 }

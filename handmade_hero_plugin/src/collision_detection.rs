@@ -24,7 +24,6 @@ const MAX_PENETRATION_METERS: f32 = 0.001;
 pub struct CollisionResult {
     new_position: Vector2d<Length>,
     new_velocity: Vector2d<Velocity>,
-    collided_high_entity_index: Option<usize>,
 }
 
 impl CollisionResult {
@@ -38,12 +37,6 @@ impl CollisionResult {
     #[must_use]
     pub fn new_velocity(&self) -> Vector2d<Velocity> {
         self.new_velocity
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn collided_high_entity_index(&self) -> Option<usize> {
-        self.collided_high_entity_index
     }
 }
 
@@ -63,6 +56,7 @@ pub fn collide_and_slide(
     for _ in 0..MAX_SLIDE_ITERATIONS {
         let (mut next_position, wall_normal, mut next_collided_with) = detect_collision(
             plugin_state,
+            entity,
             high_entity,
             new_position,
             remaining_distance,
@@ -80,18 +74,21 @@ pub fn collide_and_slide(
         if collided_with.is_none() && next_collided_with.is_some() {
             collided_with = next_collided_with;
         }
+        if ending == new_position {
+            break;
+        }
     }
     CollisionResult {
         new_position,
         new_velocity,
-        collided_high_entity_index: collided_with,
     }
 }
 
 /// Moves an entity `distance` from `start`, stopping just short of the first wall it touches.
 fn detect_collision(
     plugin_state: &PluginGameState,
-    moving_entity: &HighEntity,
+    moving_entity: &Entity,
+    moving_high_entity: &HighEntity,
     starting: Vector2d<Length>,
     distance: Vector2d<Length>,
     collision_deltas: CollisionDeltas,
@@ -101,13 +98,16 @@ fn detect_collision(
     let mut wall_normal = to_wall_normal(0.0, 0.0);
     let mut collided_with = None;
     for (high_entity_index, high_entity) in plugin_state.high_entities().enumerate() {
-        if std::ptr::eq(moving_entity, high_entity) {
+        if std::ptr::eq(moving_high_entity, high_entity) {
             // Don't collision detect with yourself!
             continue;
         }
         let Some(entity) = plugin_state.entity(high_entity.index()) else {
             continue;
         };
+        if entity.coordinate().chunk_key() != moving_entity.coordinate().chunk_key() {
+            continue;
+        }
         let Some(collision) = entity.collision() else {
             continue;
         };

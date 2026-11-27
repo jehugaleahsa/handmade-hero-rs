@@ -13,6 +13,17 @@ pub enum EntityKind {
     Stairs,
 }
 
+impl EntityKind {
+    #[inline]
+    #[must_use]
+    pub fn collides(self) -> bool {
+        match self {
+            EntityKind::Player | EntityKind::Wall => true,
+            EntityKind::Stairs => false,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Entity {
     kind: EntityKind,

@@ -363,16 +363,12 @@ impl ApplicationPlugin {
                 // Tiles beyond the camera's room are blacked out, so the space around the chunk
                 // shows up as bars rather than a peek into the neighboring chunks.
                 let tile = center.shifted_tiles(tiles_right, tiles_up);
-                let color = if tile.chunk_key() == center.chunk_key() {
-                    Self::determine_tile_color(
-                        plugin_state,
-                        tile.chunk_key(),
-                        tile.tile_x(),
-                        tile.tile_y(),
-                    )
-                } else {
-                    Color::from(Color::from_rgb(0x00, 0x00, 0x00))
-                };
+                let color = Self::determine_tile_color(
+                    plugin_state,
+                    tile.chunk_key(),
+                    tile.tile_x(),
+                    tile.tile_y(),
+                );
                 Self::render_rectangle(viewport, &tile_rectangle, Color::from(color), pixels)?;
             }
         }
@@ -437,7 +433,7 @@ impl ApplicationPlugin {
                         && let Some(mut player) = plugin_state.player_by_controller_index_mut(index)
                     {
                         let old_coordinate = player.entity().coordinate().clone();
-                        Self::update_high_entity(player.high_entity(), new_position);
+                        *player.high_entity().position_mut() = new_position;
                         Self::update_entity(player.entity(), &new_coordinate, new_velocity);
                         if let Some(offset) =
                             Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
@@ -462,7 +458,7 @@ impl ApplicationPlugin {
                     plugin_state.player_by_controller_index_mut(PluginGameState::KEYBOARD_INDEX)
                 {
                     let old_coordinate = player.entity().coordinate().clone();
-                    Self::update_high_entity(player.high_entity(), new_position);
+                    *player.high_entity().position_mut() = new_position;
                     Self::update_entity(player.entity(), &new_coordinate, new_velocity);
                     if let Some(offset) =
                         Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
@@ -472,11 +468,30 @@ impl ApplicationPlugin {
                 }
             }
         }
+        self.render_high_entities(plugin_state, viewport, buffer);
+    }
 
+    fn render_high_entities(
+        &self,
+        plugin_state: &PluginGameState,
+        viewport: &Viewport,
+        buffer: &mut BackBuffer,
+    ) {
         let mut sorted_entities: Vec<&HighEntity> = plugin_state.high_entities().collect();
-        sorted_entities.sort_by(|x, y| x.position().y().partial_cmp(&y.position().y()).unwrap());
+        sorted_entities.sort_by(|x, y| {
+            x.position()
+                .y()
+                .partial_cmp(&y.position().y())
+                .unwrap()
+                .reverse()
+        });
+        let z = Self::view_center(plugin_state).chunk_key().z();
         for high_entity in sorted_entities {
             if let Some(entity) = plugin_state.entity(high_entity.index()) {
+                if entity.coordinate().chunk_key().z() != z {
+                    // Only render entities in the current layer
+                    continue;
+                }
                 match entity.kind() {
                     EntityKind::Player => {
                         self.render_player(viewport, buffer, *high_entity.position());
@@ -576,10 +591,7 @@ impl ApplicationPlugin {
         let center = Self::view_center(plugin_state);
         let mut new_coordinate = center.shifted(new_position, tile_size);
         if !old_coordinate.is_same_tile(&new_coordinate)
-            && let Some(high_entity_index) = collision_result.collided_high_entity_index()
-            && let Some(high_entity) = plugin_state.high_entity(high_entity_index)
-            && let Some(entity) = plugin_state.entity(high_entity.index())
-            && entity.kind() == EntityKind::Stairs
+            && chunk_generation::is_entity_kind(plugin_state, &new_coordinate, EntityKind::Stairs)
         {
             let player_z = old_coordinate.chunk_key().z();
             if player_z == 0 {
@@ -655,10 +667,6 @@ impl ApplicationPlugin {
         plugin_state.camera_position()
     }
 
-    fn update_high_entity(entity: &mut HighEntity, new_position: Vector2d<Length>) {
-        *entity.position_mut() = new_position;
-    }
-
     fn update_entity(
         entity: &mut Entity,
         new_coordinate: &WorldCoordinate,
@@ -707,12 +715,13 @@ impl ApplicationPlugin {
         if old_coordinate.chunk_key() == new_coordinate.chunk_key() {
             return None;
         }
+        let old_camera_coordinate = plugin_state.camera_position().clone();
         let camera_coordinate = new_coordinate.centered();
         *plugin_state.camera_position_mut() = camera_coordinate.clone();
 
         // All high entities are adjusted by the same offset from the old and new coordinates.
         let tile_size = plugin_state.world().tile_size();
-        let offset = new_coordinate.distance_to(old_coordinate, tile_size);
+        let offset = camera_coordinate.distance_to(&old_camera_coordinate, tile_size);
         Some(offset)
     }
 
