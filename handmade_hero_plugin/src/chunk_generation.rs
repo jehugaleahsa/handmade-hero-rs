@@ -45,11 +45,12 @@ fn build_chunk(plugin_state: &mut PluginGameState, key: ChunkKey, doors: [bool; 
     let top = rows - 1;
     let bottom = 0;
     let middle_column = columns / 2;
+    let middle_columns = (middle_column - 1)..=(middle_column + 1);
     for column in 0..columns {
-        if middle_column != column || !top_door {
+        if !middle_columns.contains(&column) || !top_door {
             add_entity(plugin_state, key, column, top, EntityKind::Wall);
         }
-        if middle_column != column || !bottom_door {
+        if !middle_columns.contains(&column) || !bottom_door {
             add_entity(plugin_state, key, column, bottom, EntityKind::Wall);
         }
     }
@@ -58,11 +59,12 @@ fn build_chunk(plugin_state: &mut PluginGameState, key: ChunkKey, doors: [bool; 
     let left = 0;
     let right = columns - 1;
     let middle_row = rows / 2;
+    let middle_rows = (middle_row - 1)..=(middle_row + 1);
     for row in 1..top {
-        if middle_row != row || !left_door {
+        if !middle_rows.contains(&row) || !left_door {
             add_entity(plugin_state, key, left, row, EntityKind::Wall);
         }
-        if middle_row != row || !right_door {
+        if !middle_rows.contains(&row) || !right_door {
             add_entity(plugin_state, key, right, row, EntityKind::Wall);
         }
     }
