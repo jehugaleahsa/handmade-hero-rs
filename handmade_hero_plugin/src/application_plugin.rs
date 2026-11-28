@@ -739,16 +739,16 @@ impl ApplicationPlugin {
             }
 
             if let Some(high_entity) = plugin_state.high_entity(high_entity_index) {
-                let position = high_entity.position().clone();
+                let position = *high_entity.position();
                 let [x, y] = position.values();
                 let point = Point2d::from_x_y(x, y);
-                if !curtain.contains_point(point) {
+                if curtain.contains_point(point) {
+                    high_entity_index += 1;
+                } else {
                     if let Some(entity) = plugin_state.entity_mut(high_entity.index()) {
                         *entity.coordinate_mut() = center.shifted(position, tile_size);
                     }
                     plugin_state.remove_high_entity(high_entity_index);
-                } else {
-                    high_entity_index += 1;
                 }
             }
         }
