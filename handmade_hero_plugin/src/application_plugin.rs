@@ -266,8 +266,7 @@ impl ApplicationPlugin {
     fn add_player(plugin_state: &mut PluginGameState, back_buffer: &BackBuffer) -> usize {
         let player = Self::create_player(plugin_state, back_buffer);
         let center = Self::view_center(plugin_state).clone();
-        let tile_size = plugin_state.world().tile_size();
-        plugin_state.add_entity_as_high(player, &center, tile_size)
+        plugin_state.add_entity_as_high(player, &center)
     }
 
     fn create_player(plugin_state: &PluginGameState, back_buffer: &BackBuffer) -> Entity {
@@ -303,8 +302,8 @@ impl ApplicationPlugin {
         // We give ourselves an extra tile of margin on either side
         let tile_size = plugin_state.world().tile_size();
         let margin = Vector2d::from_x_y(width, height) / 2.0 + Vector2d::splat(tile_size);
-        let bottom_left = center.shifted(-margin, tile_size).chunk_key();
-        let top_right = center.shifted(margin, tile_size).chunk_key();
+        let bottom_left = center.shifted(-margin).chunk_key();
+        let top_right = center.shifted(margin).chunk_key();
         Self::ensure_level_chunks(
             plugin_state,
             bottom_left,
@@ -377,8 +376,8 @@ impl ApplicationPlugin {
         let center = Self::view_center(plugin_state);
         let [width, height] = viewport.bounds().values();
         let half_view = Vector2d::from_x_y(width, height) / 2.0;
-        let min = center.shifted(-half_view, tile_size).chunk_key();
-        let max = center.shifted(half_view, tile_size).chunk_key();
+        let min = center.shifted(-half_view).chunk_key();
+        let max = center.shifted(half_view).chunk_key();
         for y in min.y()..=max.y() {
             for x in min.x()..=max.x() {
                 let key = ChunkKey::at_x_y_z(x, y, min.z());
@@ -387,7 +386,7 @@ impl ApplicationPlugin {
                 }
                 // A new coordinate sits at the center of the chunk's bottom-left tile.
                 let corner_tile = WorldCoordinate::new(world, key);
-                let bottom_left = center.distance_to(&corner_tile, tile_size) - half_tile;
+                let bottom_left = center.distance_to(&corner_tile) - half_tile;
                 let chunk_rectangle =
                     Rectangle::new(bottom_left.y(), bottom_left.x(), chunk_height, chunk_width);
                 let chunk_rectangle = viewport.to_buffer_rectangle(&chunk_rectangle);
@@ -404,7 +403,7 @@ impl ApplicationPlugin {
             }
             // Backing the offset within the tile out of the player's position leaves the
             // center of the tile the player is in.
-            let position = center.distance_to(coordinate, tile_size);
+            let position = center.distance_to(coordinate);
             let (offset_x, offset_y) = coordinate.tile_offset().to_tuple();
             let tile_center = Point2d::from_x_y(position.x() - offset_x, position.y() - offset_y);
             let tile_rectangle =
@@ -585,7 +584,6 @@ impl ApplicationPlugin {
         let (position_delta, velocity_delta, provided) =
             Self::calculate_deltas(game_state, entity, controller);
 
-        let tile_size = plugin_state.world().tile_size();
         let high_entity = player.high_entity();
         let old_coordinate = entity.coordinate();
         let collision_result = collision_detection::collide_and_slide(
@@ -597,7 +595,7 @@ impl ApplicationPlugin {
         );
         let new_position = collision_result.new_position();
         let center = Self::view_center(plugin_state);
-        let mut new_coordinate = center.shifted(new_position, tile_size);
+        let mut new_coordinate = center.shifted(new_position);
         if !old_coordinate.is_same_tile(&new_coordinate)
             && chunk_generation::is_entity_kind(plugin_state, &new_coordinate, EntityKind::Stairs)
         {
@@ -728,8 +726,7 @@ impl ApplicationPlugin {
         *plugin_state.camera_position_mut() = camera_coordinate.clone();
 
         // All high entities are adjusted by the same offset from the old and new coordinates.
-        let tile_size = plugin_state.world().tile_size();
-        let offset = camera_coordinate.distance_to(&old_camera_coordinate, tile_size);
+        let offset = camera_coordinate.distance_to(&old_camera_coordinate);
         Some(offset)
     }
 
@@ -754,7 +751,7 @@ impl ApplicationPlugin {
                     high_entity_index += 1;
                 } else {
                     if let Some(entity) = plugin_state.entity_mut(high_entity.index()) {
-                        *entity.coordinate_mut() = center.shifted(position, tile_size);
+                        *entity.coordinate_mut() = center.shifted(position);
                     }
                     plugin_state.remove_high_entity(high_entity_index);
                 }
@@ -768,7 +765,7 @@ impl ApplicationPlugin {
             }
 
             if let Some(entity) = plugin_state.entity(entity_index) {
-                let distance = center.distance_to(entity.coordinate(), tile_size);
+                let distance = center.distance_to(entity.coordinate());
                 if distance.x().abs() <= max_width && distance.y().abs() <= max_height {
                     plugin_state.make_high_entity(entity_index, distance);
                 }

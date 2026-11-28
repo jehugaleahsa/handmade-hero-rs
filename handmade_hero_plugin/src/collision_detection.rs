@@ -272,7 +272,7 @@ mod tests {
     fn add_player(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> usize {
         let tile_size = plugin_state.world().tile_size();
         let camera = plugin_state.camera_position().clone();
-        let coordinate = camera.shifted(offset, tile_size);
+        let coordinate = camera.shifted(offset);
         let mut player = Entity::new(EntityKind::Player, coordinate, tile_size, tile_size);
         let collision_deltas = CollisionDeltas {
             top: Length::new::<meter>(PLAYER_TOP_METERS),
@@ -281,7 +281,7 @@ mod tests {
             right: Length::new::<meter>(PLAYER_HALF_WIDTH_METERS),
         };
         player.set_collision(collision_deltas);
-        plugin_state.add_entity_as_high(player, &camera, tile_size)
+        plugin_state.add_entity_as_high(player, &camera)
     }
 
     /// Puts two players in an otherwise empty world, `first` and `second` from the camera,
@@ -298,7 +298,7 @@ mod tests {
         let camera = plugin_state.camera_position().clone();
         let mut entity_indexes = Vec::new();
         for (offset, floor) in [(first, 0), (second, second_floor)] {
-            let coordinate = camera.shifted(offset, tile_size).elevated(floor);
+            let coordinate = camera.shifted(offset).elevated(floor);
             let mut player = Entity::new(EntityKind::Player, coordinate, tile_size, tile_size);
             let collision_deltas = CollisionDeltas {
                 top: Length::new::<meter>(PLAYER_TOP_METERS),
@@ -307,7 +307,7 @@ mod tests {
                 right: Length::new::<meter>(PLAYER_HALF_WIDTH_METERS),
             };
             player.set_collision(collision_deltas);
-            entity_indexes.push(plugin_state.add_entity_as_high(player, &camera, tile_size));
+            entity_indexes.push(plugin_state.add_entity_as_high(player, &camera));
         }
         let entity_index = entity_indexes[0];
         let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
@@ -423,7 +423,7 @@ mod tests {
         let tile_size = plugin_state.world().tile_size();
         let half_tile_size = tile_size / 2.0;
         let camera = plugin_state.camera_position().clone();
-        let coordinate = camera.shifted(offset, tile_size);
+        let coordinate = camera.shifted(offset);
         let mut wall = Entity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
         let collision_deltas = CollisionDeltas {
             top: half_tile_size,
@@ -432,7 +432,7 @@ mod tests {
             right: half_tile_size,
         };
         wall.set_collision(collision_deltas);
-        plugin_state.add_entity_as_high(wall, &camera, tile_size);
+        plugin_state.add_entity_as_high(wall, &camera);
     }
 
     #[test]

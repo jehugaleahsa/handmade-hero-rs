@@ -236,15 +236,10 @@ impl PluginGameState {
 
     /// Adds an entity, makes it high, and returns its entity index.
     #[inline]
-    pub fn add_entity_as_high(
-        &mut self,
-        player: Entity,
-        center: &WorldCoordinate,
-        tile_size: Length,
-    ) -> usize {
+    pub fn add_entity_as_high(&mut self, player: Entity, center: &WorldCoordinate) -> usize {
         let index = self.entities.len();
         self.entities.push(player);
-        self.make_high_entity_relative_to(index, center, tile_size);
+        self.make_high_entity_relative_to(index, center);
         index
     }
 
@@ -252,10 +247,9 @@ impl PluginGameState {
         &mut self,
         entity_index: usize,
         center: &WorldCoordinate,
-        tile_size: Length,
     ) -> usize {
         let entity = &self.entities[entity_index];
-        let position = center.distance_to(entity.coordinate(), tile_size);
+        let position = center.distance_to(entity.coordinate());
         self.make_high_entity(entity_index, position)
     }
 
@@ -312,7 +306,7 @@ mod tests {
         let coordinate = WorldCoordinate::new(plugin_state.world(), key);
         let wall = Entity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
         let camera = plugin_state.camera_position().clone();
-        plugin_state.add_entity_as_high(wall, &camera, tile_size)
+        plugin_state.add_entity_as_high(wall, &camera)
     }
 
     #[test]
@@ -344,7 +338,7 @@ mod tests {
         let tile_size = plugin_state.world().tile_size();
         let camera = plugin_state.camera_position().clone();
         let player = Entity::new(EntityKind::Player, camera.clone(), tile_size, tile_size);
-        let player_index = plugin_state.add_entity_as_high(player, &camera, tile_size);
+        let player_index = plugin_state.add_entity_as_high(player, &camera);
         plugin_state.map_controller_to_player_index(PluginGameState::KEYBOARD_INDEX, player_index);
 
         // The player is the last high entity, so it gets moved into the wall's slot.

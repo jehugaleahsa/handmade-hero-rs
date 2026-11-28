@@ -19,6 +19,7 @@ pub struct WorldCoordinate {
     chunk_coordinate: ChunkCoordinate,
     rows: u8,
     columns: u8,
+    tile_size: Length,
 }
 
 impl WorldCoordinate {
@@ -26,7 +27,13 @@ impl WorldCoordinate {
     #[must_use]
     pub fn new(world: &World, key: ChunkKey) -> Self {
         let chunk_coordinate = ChunkCoordinate::default();
-        Self::new_internal(key, chunk_coordinate, world.rows(), world.columns())
+        Self::new_internal(
+            key,
+            chunk_coordinate,
+            world.rows(),
+            world.columns(),
+            world.tile_size(),
+        )
     }
 
     #[inline]
@@ -36,12 +43,14 @@ impl WorldCoordinate {
         chunk_coordinate: ChunkCoordinate,
         rows: u8,
         columns: u8,
+        tile_size: Length,
     ) -> Self {
         Self {
             chunk_key: key,
             chunk_coordinate,
             rows,
             columns,
+            tile_size,
         }
     }
 
@@ -70,17 +79,12 @@ impl WorldCoordinate {
     }
 
     #[must_use]
-    pub fn shifted(&self, delta: Vector2d<Length>, tile_size: Length) -> Self {
-        self.shifted_at_offset(delta, self.tile_offset(), tile_size)
+    pub fn shifted(&self, delta: Vector2d<Length>) -> Self {
+        self.shifted_at_offset(delta, self.tile_offset())
     }
 
     #[must_use]
-    fn shifted_at_offset(
-        &self,
-        delta: Vector2d<Length>,
-        tile_offset: Point2d<Length>,
-        tile_size: Length,
-    ) -> Self {
+    fn shifted_at_offset(&self, delta: Vector2d<Length>, tile_offset: Point2d<Length>) -> Self {
         let (tile_offset_x, tile_offset_y) = tile_offset.to_tuple();
 
         let x_shift = ShiftedCoordinate {
@@ -92,7 +96,7 @@ impl WorldCoordinate {
             chunk: chunk_x,
             tile: tile_x,
             tile_offset: tile_offset_x,
-        } = Self::shifted_axis(x_shift, delta.x(), tile_size, self.columns);
+        } = Self::shifted_axis(x_shift, delta.x(), self.tile_size, self.columns);
 
         let y_shift = ShiftedCoordinate {
             chunk: self.chunk_key.y(),
@@ -103,12 +107,18 @@ impl WorldCoordinate {
             chunk: chunk_y,
             tile: tile_y,
             tile_offset: tile_offset_y,
-        } = Self::shifted_axis(y_shift, delta.y(), tile_size, self.rows);
+        } = Self::shifted_axis(y_shift, delta.y(), self.tile_size, self.rows);
 
         let new_chunk_key = ChunkKey::at_x_y_z(chunk_x, chunk_y, self.chunk_key.z());
         let new_tile_offset = Point2d::from_x_y(tile_offset_x, tile_offset_y);
         let new_tile_coordinate = ChunkCoordinate::at_x_y_offset(tile_x, tile_y, new_tile_offset);
-        Self::new_internal(new_chunk_key, new_tile_coordinate, self.rows, self.columns)
+        Self::new_internal(
+            new_chunk_key,
+            new_tile_coordinate,
+            self.rows,
+            self.columns,
+            self.tile_size,
+        )
     }
 
     #[must_use]
@@ -176,7 +186,13 @@ impl WorldCoordinate {
         let new_chunk_key = ChunkKey::at_x_y_z(chunk_x, chunk_y, self.chunk_key.z());
         let new_tile_coordinate =
             ChunkCoordinate::at_x_y_offset(tile_x, tile_y, self.tile_offset());
-        Self::new_internal(new_chunk_key, new_tile_coordinate, self.rows, self.columns)
+        Self::new_internal(
+            new_chunk_key,
+            new_tile_coordinate,
+            self.rows,
+            self.columns,
+            self.tile_size,
+        )
     }
 
     /// Adds `tile_delta` to a tile index, carrying whole chunks out of the result.
@@ -209,7 +225,13 @@ impl WorldCoordinate {
     #[must_use]
     pub fn elevated(&self, delta_z: i16) -> Self {
         let chunk_key = self.chunk_key.shifted(0, 0, delta_z);
-        Self::new_internal(chunk_key, self.chunk_coordinate, self.rows, self.columns)
+        Self::new_internal(
+            chunk_key,
+            self.chunk_coordinate,
+            self.rows,
+            self.columns,
+            self.tile_size,
+        )
     }
 
     #[must_use]
@@ -218,12 +240,23 @@ impl WorldCoordinate {
         let y = self.rows / 2;
         let chunk_key = self.chunk_key;
         let chunk_coordinate = ChunkCoordinate::at_x_y_offset(x, y, Point2d::default());
-        WorldCoordinate::new_internal(chunk_key, chunk_coordinate, self.rows, self.columns)
+        WorldCoordinate::new_internal(
+            chunk_key,
+            chunk_coordinate,
+            self.rows,
+            self.columns,
+            self.tile_size,
+        )
     }
 
     // The distance between two coordinates, ignoring z
     #[must_use]
-    pub fn distance_to(&self, other: &Self, tile_size: Length) -> Vector2d<Length> {
+    pub fn distance_to(&self, other: &Self) -> Vector2d<Length> {
+        // Verify both coordinates belong to the same world, as best we can.
+        debug_assert_eq!(self.tile_size, other.tile_size);
+        debug_assert_eq!(self.rows, other.rows);
+        debug_assert_eq!(self.columns, other.columns);
+        let tile_size = self.tile_size;
         let from_chunk =
             Vector2d::from_x_y(f32::from(self.chunk_key.x()), f32::from(self.chunk_key.y()));
         let to_chunk = Vector2d::from_x_y(
@@ -264,10 +297,10 @@ mod tests {
         let tile_offset = Point2d::from_x_y(Length::zero(), Length::new::<meter>(0.699_999_27));
         let chunk_coordinate = ChunkCoordinate::at_x_y_offset(8, 2, tile_offset);
         let key = ChunkKey::at_x_y_z(0, 0, 0);
-        let coordinate = WorldCoordinate::new_internal(key, chunk_coordinate, 9, 17);
+        let coordinate = WorldCoordinate::new_internal(key, chunk_coordinate, 9, 17, tile_size);
 
         let shift = Vector2d::from_x_y(Length::zero(), tile_size * 5.0);
-        let shifted = coordinate.shifted(shift, tile_size);
+        let shifted = coordinate.shifted(shift);
 
         assert_eq!(shifted.chunk_key(), key);
         assert_eq!(shifted.tile_x(), 8);
@@ -282,7 +315,7 @@ mod tests {
         let tile_offset = Point2d::from_x_y(Length::zero(), -tile_size / 2.0);
         let chunk_coordinate = ChunkCoordinate::at_x_y_offset(8, 5, tile_offset);
         let key = ChunkKey::at_x_y_z(0, 0, 0);
-        let coordinate = WorldCoordinate::new_internal(key, chunk_coordinate, 9, 17);
+        let coordinate = WorldCoordinate::new_internal(key, chunk_coordinate, 9, 17, tile_size);
 
         let shifted = coordinate.shifted_tiles(0, 3);
 
@@ -294,10 +327,11 @@ mod tests {
 
     #[test]
     fn test_shifted_tiles_carries_into_neighboring_chunks() {
+        let tile_size = Length::new::<meter>(1.4);
         let tile_offset = Point2d::from_x_y(Length::zero(), Length::zero());
         let chunk_coordinate = ChunkCoordinate::at_x_y_offset(1, 7, tile_offset);
         let key = ChunkKey::at_x_y_z(0, 0, 0);
-        let coordinate = WorldCoordinate::new_internal(key, chunk_coordinate, 9, 17);
+        let coordinate = WorldCoordinate::new_internal(key, chunk_coordinate, 9, 17, tile_size);
 
         let shifted = coordinate.shifted_tiles(-3, 4);
 
@@ -310,18 +344,20 @@ mod tests {
     fn test_distance_between_same_tile_in_neighboring_chunks_horizontal() {
         const ROWS: u8 = 9;
         const COLUMNS: u8 = 17;
+        let tile_size = Length::new::<meter>(1.4);
         let chunk_coordinate = ChunkCoordinate::default();
         let left_key = ChunkKey::at_x_y_z(-1, 0, 0);
-        let left = WorldCoordinate::new_internal(left_key, chunk_coordinate, ROWS, COLUMNS);
+        let left =
+            WorldCoordinate::new_internal(left_key, chunk_coordinate, ROWS, COLUMNS, tile_size);
         let right_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let right = WorldCoordinate::new_internal(right_key, chunk_coordinate, ROWS, COLUMNS);
-        let tile_size = Length::new::<meter>(1.4);
-        let left_to_right = left.distance_to(&right, tile_size);
-        let shifted_right = left.shifted(left_to_right, tile_size);
+        let right =
+            WorldCoordinate::new_internal(right_key, chunk_coordinate, ROWS, COLUMNS, tile_size);
+        let left_to_right = left.distance_to(&right);
+        let shifted_right = left.shifted(left_to_right);
         assert!(shifted_right.is_same_tile(&right));
 
-        let right_to_left = right.distance_to(&left, tile_size);
-        let shifted_left = right.shifted(right_to_left, tile_size);
+        let right_to_left = right.distance_to(&left);
+        let shifted_left = right.shifted(right_to_left);
         assert!(shifted_left.is_same_tile(&left));
     }
 
@@ -329,18 +365,20 @@ mod tests {
     fn test_distance_between_same_tile_in_neighboring_chunks_vertical() {
         const ROWS: u8 = 9;
         const COLUMNS: u8 = 17;
+        let tile_size = Length::new::<meter>(1.4);
         let chunk_coordinate = ChunkCoordinate::default();
         let bottom_key = ChunkKey::at_x_y_z(0, -1, 0);
-        let bottom = WorldCoordinate::new_internal(bottom_key, chunk_coordinate, ROWS, COLUMNS);
+        let bottom =
+            WorldCoordinate::new_internal(bottom_key, chunk_coordinate, ROWS, COLUMNS, tile_size);
         let top_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let top = WorldCoordinate::new_internal(top_key, chunk_coordinate, ROWS, COLUMNS);
-        let tile_size = Length::new::<meter>(1.4);
-        let bottom_to_top = bottom.distance_to(&top, tile_size);
-        let shifted_up = bottom.shifted(bottom_to_top, tile_size);
+        let top =
+            WorldCoordinate::new_internal(top_key, chunk_coordinate, ROWS, COLUMNS, tile_size);
+        let bottom_to_top = bottom.distance_to(&top);
+        let shifted_up = bottom.shifted(bottom_to_top);
         assert!(shifted_up.is_same_tile(&top));
 
-        let top_to_bottom = top.distance_to(&bottom, tile_size);
-        let shifted_down = top.shifted(top_to_bottom, tile_size);
+        let top_to_bottom = top.distance_to(&bottom);
+        let shifted_down = top.shifted(top_to_bottom);
         assert!(shifted_down.is_same_tile(&bottom));
     }
 }
