@@ -252,7 +252,7 @@ mod tests {
     }
 
     /// Builds the room the camera starts in and puts a player in it, `offset` from the
-    /// camera. Returns the player's high entity index.
+    /// camera. Returns the player's entity index.
     fn add_player_to_room(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> usize {
         let key = ChunkKey::at_x_y_z(0, 0, 0);
         plugin_state.world_mut().add_chunk(key);
@@ -291,9 +291,10 @@ mod tests {
         let mut plugin_state = PluginGameState::new();
         let limit = top_wall_limit(&plugin_state);
         let start_y = limit.get::<meter>() - 0.05;
-        let high_index = add_player_to_room(&mut plugin_state, meters(5.6, start_y));
+        let entity_index = add_player_to_room(&mut plugin_state, meters(5.6, start_y));
+        let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
         let high_entity = plugin_state.high_entity(high_index).unwrap();
-        let entity = plugin_state.entity(high_entity.index()).unwrap();
+        let entity = plugin_state.entity(entity_index).unwrap();
 
         let result = collide_and_slide(
             &plugin_state,

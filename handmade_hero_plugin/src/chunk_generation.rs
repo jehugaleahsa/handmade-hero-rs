@@ -251,12 +251,9 @@ fn add_entity(
     let coordinate = coordinate.shifted_tiles(tile_x, tile_y);
     let entity = Entity::new(kind, coordinate, tile_size, tile_size);
     let center = plugin_state.camera_position().clone();
-    let high_index = plugin_state.add_entity_as_high(entity, &center, tile_size);
+    let entity_index = plugin_state.add_entity_as_high(entity, &center, tile_size);
     let collides = kind.collides();
-    if collides
-        && let Some(high_entity) = plugin_state.high_entity(high_index)
-        && let Some(entity) = plugin_state.entity_mut(high_entity.index())
-    {
+    if collides && let Some(entity) = plugin_state.entity_mut(entity_index) {
         let half_tile_size = tile_size / 2.0;
         let deltas = CollisionDeltas {
             top: half_tile_size,

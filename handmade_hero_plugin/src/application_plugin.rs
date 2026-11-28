@@ -72,8 +72,8 @@ impl ApplicationPlugin {
         self.player_image = Self::load_image(io, "player.bmp");
 
         // Create the primary player, initially linked to the keyboard
-        let high_index = Self::add_player(plugin_state, back_buffer);
-        plugin_state.map_controller_to_player_index(PluginGameState::KEYBOARD_INDEX, high_index);
+        let entity_index = Self::add_player(plugin_state, back_buffer);
+        plugin_state.map_controller_to_player_index(PluginGameState::KEYBOARD_INDEX, entity_index);
     }
 
     #[cfg(feature = "audio_debug")]
@@ -203,7 +203,7 @@ impl ApplicationPlugin {
                 if Self::is_player_is_disabled(plugin_state, index)
                     && Self::is_input_detected(controller)
                 {
-                    let high_index = if plugin_state.primary_controller_index().is_some() {
+                    let entity_index = if plugin_state.primary_controller_index().is_some() {
                         // The primary index is already assigned - new player
                         Self::add_player(plugin_state, back_buffer)
                     } else {
@@ -213,12 +213,12 @@ impl ApplicationPlugin {
                             .player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)
                             .unwrap() // SAFETY: Always a keyboard
                     };
-                    plugin_state.map_controller_to_player_index(index, high_index);
-                    plugin_state.enable_player(high_index);
+                    plugin_state.map_controller_to_player_index(index, entity_index);
+                    plugin_state.enable_player(entity_index);
                 }
             } else {
-                if let Some(high_index) = plugin_state.player_index_by_controller_index(index) {
-                    plugin_state.disable_player(high_index);
+                if let Some(entity_index) = plugin_state.player_index_by_controller_index(index) {
+                    plugin_state.disable_player(entity_index);
                 }
                 if let Some(primary_index) = plugin_state.primary_controller_index()
                     && primary_index == index
@@ -230,8 +230,9 @@ impl ApplicationPlugin {
     }
 
     fn is_player_is_disabled(plugin_state: &PluginGameState, controller_index: usize) -> bool {
-        if let Some(high_index) = plugin_state.player_index_by_controller_index(controller_index) {
-            plugin_state.is_player_disabled(high_index)
+        if let Some(entity_index) = plugin_state.player_index_by_controller_index(controller_index)
+        {
+            plugin_state.is_player_disabled(entity_index)
         } else {
             true
         }

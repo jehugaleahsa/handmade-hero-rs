@@ -191,13 +191,14 @@ impl PluginGameState {
     }
 
     pub fn player_by_controller_index(&self, controller_index: usize) -> Option<Player<'_>> {
-        let high_index = self.player_index_by_controller_index(controller_index)?;
+        let entity_index = self.player_index_by_controller_index(controller_index)?;
+        let high_index = self.find_high_entity_index(entity_index)?;
         let high_entity = self.high_entity(high_index)?;
-        let entity = self.entity(high_entity.index())?;
+        let entity = self.entity(entity_index)?;
         let primary = self
             .primary_controller_index
             .is_some_and(|ix| ix == controller_index);
-        let enabled = !self.is_player_disabled(high_index);
+        let enabled = !self.is_player_disabled(entity_index);
         let player = Player::new(
             entity,
             high_index,
@@ -213,13 +214,14 @@ impl PluginGameState {
         &mut self,
         controller_index: usize,
     ) -> Option<PlayerMut<'_>> {
-        let high_index = self.player_index_by_controller_index(controller_index)?;
+        let entity_index = self.player_index_by_controller_index(controller_index)?;
+        let high_index = self.find_high_entity_index(entity_index)?;
         let high_entity = self.high_entities.get_mut(high_index)?;
-        let entity = self.entities.get_mut(high_entity.index())?;
+        let entity = self.entities.get_mut(entity_index)?;
         let primary = self
             .primary_controller_index
             .is_some_and(|ix| ix == controller_index);
-        let enabled = !self.player_disabled.contains(&high_index);
+        let enabled = !self.player_disabled.contains(&entity_index);
         let player = PlayerMut::new(
             entity,
             high_index,
@@ -231,6 +233,7 @@ impl PluginGameState {
         Some(player)
     }
 
+    /// Adds an entity, makes it high, and returns its entity index.
     #[inline]
     pub fn add_entity_as_high(
         &mut self,
@@ -240,7 +243,8 @@ impl PluginGameState {
     ) -> usize {
         let index = self.entities.len();
         self.entities.push(player);
-        self.make_high_entity_relative_to(index, center, tile_size)
+        self.make_high_entity_relative_to(index, center, tile_size);
+        index
     }
 
     fn make_high_entity_relative_to(
@@ -265,18 +269,18 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    pub fn is_player_disabled(&self, high_index: usize) -> bool {
-        self.player_disabled.contains(&high_index)
+    pub fn is_player_disabled(&self, entity_index: usize) -> bool {
+        self.player_disabled.contains(&entity_index)
     }
 
     #[inline]
-    pub fn enable_player(&mut self, high_index: usize) {
-        self.player_disabled.remove(&high_index);
+    pub fn enable_player(&mut self, entity_index: usize) {
+        self.player_disabled.remove(&entity_index);
     }
 
     #[inline]
-    pub fn disable_player(&mut self, high_index: usize) {
-        self.player_disabled.insert(high_index);
+    pub fn disable_player(&mut self, entity_index: usize) {
+        self.player_disabled.insert(entity_index);
     }
 
     #[inline]
@@ -307,8 +311,7 @@ mod tests {
         let coordinate = WorldCoordinate::new(plugin_state.world(), key);
         let wall = Entity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
         let camera = plugin_state.camera_position().clone();
-        let high_index = plugin_state.add_entity_as_high(wall, &camera, tile_size);
-        plugin_state.high_entity(high_index).unwrap().index()
+        plugin_state.add_entity_as_high(wall, &camera, tile_size)
     }
 
     #[test]
@@ -330,5 +333,26 @@ mod tests {
             let high_entity = plugin_state.high_entity(high_index).unwrap();
             assert_eq!(high_entity.index(), entity_index);
         }
+    }
+
+    #[test]
+    fn controller_still_finds_its_player_after_another_entity_is_demoted() {
+        let mut plugin_state = PluginGameState::new();
+        let wall = add_wall(&mut plugin_state);
+
+        let tile_size = plugin_state.world().tile_size();
+        let camera = plugin_state.camera_position().clone();
+        let player = Entity::new(EntityKind::Player, camera.clone(), tile_size, tile_size);
+        let player_index = plugin_state.add_entity_as_high(player, &camera, tile_size);
+        plugin_state.map_controller_to_player_index(PluginGameState::KEYBOARD_INDEX, player_index);
+
+        // The player is the last high entity, so it gets moved into the wall's slot.
+        let wall_slot = plugin_state.find_high_entity_index(wall).unwrap();
+        plugin_state.remove_high_entity(wall_slot);
+
+        let player = plugin_state
+            .player_by_controller_index(PluginGameState::KEYBOARD_INDEX)
+            .unwrap();
+        assert_eq!(player.entity().kind(), EntityKind::Player);
     }
 }
