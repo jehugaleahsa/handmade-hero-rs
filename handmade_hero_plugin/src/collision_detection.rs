@@ -108,16 +108,17 @@ fn detect_collision(
             continue;
         };
 
-        // The Minkowski sum: instead of testing the entity's rectangle against each tile, grow the
-        // tile by the entity's shape mirrored through its center and test the entity's center point
-        // against that. The entity's right edge is what reaches a tile's left side, so the left side
-        // moves out by the right delta, and likewise for the other sides. Left and bottom deltas are
-        // negative offsets from the center, so subtracting them moves those sides outward.
-        let min_x = -(collision.right + collision_deltas.right);
-        let min_y = -(collision.top + collision_deltas.top);
+        // The Minkowski sum: instead of testing the moving entity's rectangle against the
+        // obstacle's, grow the obstacle by the moving entity's shape mirrored through its position
+        // and test the moving entity's position, a single point, against that. The moving entity's
+        // right edge is what reaches the obstacle's left side, so the left side moves out by the
+        // right delta, and likewise for the other sides. Each side starts from the obstacle's own
+        // delta for that side, so neither box has to be centered on its entity's position.
+        let min_x = collision.left - collision_deltas.right;
+        let min_y = collision.bottom - collision_deltas.top;
         let min_corner = Vector2d::from_x_y(min_x, min_y);
-        let max_x = -(collision.left + collision_deltas.left);
-        let max_y = -(collision.bottom + collision_deltas.bottom);
+        let max_x = collision.right - collision_deltas.left;
+        let max_y = collision.top - collision_deltas.bottom;
         let max_corner = Vector2d::from_x_y(max_x, max_y);
 
         let relative = starting - *high_entity.position();
@@ -270,6 +271,68 @@ mod tests {
         };
         player.set_collision(collision_deltas);
         plugin_state.add_entity_as_high(player, &camera, tile_size)
+    }
+
+    /// Puts two players in an otherwise empty world, `first` and `second` from the camera,
+    /// and moves the first one by `distance`. Returns where the first one ends up.
+    fn move_player_past_another(
+        first: Vector2d<Length>,
+        second: Vector2d<Length>,
+        distance: Vector2d<Length>,
+    ) -> Vector2d<Length> {
+        let mut plugin_state = PluginGameState::new();
+        let tile_size = plugin_state.world().tile_size();
+        let camera = plugin_state.camera_position().clone();
+        let mut entity_indexes = Vec::new();
+        for offset in [first, second] {
+            let coordinate = camera.shifted(offset, tile_size);
+            let mut player = Entity::new(EntityKind::Player, coordinate, tile_size, tile_size);
+            let collision_deltas = CollisionDeltas {
+                top: Length::new::<meter>(PLAYER_TOP_METERS),
+                bottom: Length::new::<meter>(0.0),
+                left: Length::new::<meter>(-PLAYER_HALF_WIDTH_METERS),
+                right: Length::new::<meter>(PLAYER_HALF_WIDTH_METERS),
+            };
+            player.set_collision(collision_deltas);
+            entity_indexes.push(plugin_state.add_entity_as_high(player, &camera, tile_size));
+        }
+        let entity_index = entity_indexes[0];
+        let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
+        let high_entity = plugin_state.high_entity(high_index).unwrap();
+        let entity = plugin_state.entity(entity_index).unwrap();
+        let result = collide_and_slide(
+            &plugin_state,
+            high_entity,
+            entity,
+            distance,
+            Vector2d::default(),
+        );
+        result.new_position()
+    }
+
+    // A player's collision box sits on its position and reaches up from there, so it is not
+    // centered on the position. These two tests approach such a box from either side.
+
+    #[test]
+    fn player_moving_up_stops_when_its_top_reaches_the_other_players_bottom() {
+        let new_position =
+            move_player_past_another(meters(0.0, 0.75), meters(0.0, 1.0), meters(0.0, 0.25));
+
+        let limit = Length::new::<meter>(1.0 - PLAYER_TOP_METERS);
+        let tolerance = Length::new::<meter>(MAX_PENETRATION_METERS);
+        assert!(new_position.y() <= limit + tolerance);
+        assert!(new_position.y() >= limit - tolerance);
+    }
+
+    #[test]
+    fn player_moving_down_stops_when_its_bottom_reaches_the_other_players_top() {
+        let new_position =
+            move_player_past_another(meters(0.0, 0.25), meters(0.0, 0.0), meters(0.0, -0.25));
+
+        let limit = Length::new::<meter>(PLAYER_TOP_METERS);
+        let tolerance = Length::new::<meter>(MAX_PENETRATION_METERS);
+        assert!(new_position.y() <= limit + tolerance);
+        assert!(new_position.y() >= limit - tolerance);
     }
 
     /// How far above the camera the player's position can get before the top of its collision
