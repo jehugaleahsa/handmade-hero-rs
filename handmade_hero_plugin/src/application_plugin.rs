@@ -726,11 +726,46 @@ impl ApplicationPlugin {
     }
 
     fn adjust_high_entities(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) {
+        let center = Self::view_center(plugin_state).clone();
+        let tile_size = plugin_state.world().tile_size();
+        let max_height = tile_size * f32::from(plugin_state.world().rows()) * 1.5;
+        let max_width = tile_size * f32::from(plugin_state.world().columns()) * 1.5;
+        let curtain = Rectangle::new(-max_height, -max_width, max_height * 2.0, max_width * 2.0);
         // Update the camera-relative positions when entering a new chunk
-        for high_entity in plugin_state.high_entities_mut() {
-            *high_entity.position_mut() += offset;
+        let mut high_entity_index = 0;
+        while high_entity_index < plugin_state.high_entity_count() {
+            if let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) {
+                *high_entity.position_mut() += offset;
+            }
+
+            if let Some(high_entity) = plugin_state.high_entity(high_entity_index) {
+                let position = high_entity.position().clone();
+                let [x, y] = position.values();
+                let point = Point2d::from_x_y(x, y);
+                if !curtain.contains_point(point) {
+                    if let Some(entity) = plugin_state.entity_mut(high_entity.index()) {
+                        *entity.coordinate_mut() = center.shifted(position, tile_size);
+                    }
+                    plugin_state.remove_high_entity(high_entity_index);
+                } else {
+                    high_entity_index += 1;
+                }
+            }
         }
-        // TODO - move entities in and out of high framerate
+
+        // NOTE: This is going to be grow increasingly slow as more entities are created
+        for entity_index in 0..plugin_state.entity_count() {
+            if plugin_state.find_high_entity_index(entity_index).is_some() {
+                continue; // Already a high entity
+            }
+
+            if let Some(entity) = plugin_state.entity(entity_index) {
+                let distance = center.distance_to(entity.coordinate(), tile_size);
+                if distance.x().abs() <= max_width && distance.y().abs() <= max_height {
+                    plugin_state.make_high_entity(entity_index, distance);
+                }
+            }
+        }
     }
 
     fn render_rectangle(

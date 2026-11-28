@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::entity::Entity;
 use crate::player::{Player, PlayerMut};
@@ -7,6 +7,7 @@ use crate::world::World;
 use crate::world_coordinate::WorldCoordinate;
 use crate::{chunk_key::ChunkKey, high_entity::HighEntity};
 use handmade_hero_interface::units::si::length::Length;
+use handmade_hero_interface::vector_2d::Vector2d;
 use serde::{Deserialize, Serialize};
 use uom::si::length::meter;
 
@@ -14,6 +15,7 @@ use uom::si::length::meter;
 pub struct PluginGameState {
     entities: Vec<Entity>,
     high_entities: Vec<HighEntity>,
+    high_entity_lookup: HashMap<usize, usize>,
     world: World,
     camera_position: WorldCoordinate,
     audio: PluginAudioState,
@@ -35,6 +37,7 @@ impl PluginGameState {
         Self {
             entities: Vec::new(),
             high_entities: Vec::new(),
+            high_entity_lookup: HashMap::new(),
             world,
             camera_position,
             audio: PluginAudioState::new(),
@@ -60,6 +63,12 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
+    pub fn entity_count(&self) -> usize {
+        self.entities.len()
+    }
+
+    #[inline]
+    #[must_use]
     pub fn high_entity(&self, index: usize) -> Option<&HighEntity> {
         self.high_entities.get(index)
     }
@@ -77,8 +86,21 @@ impl PluginGameState {
     }
 
     #[inline]
-    pub fn high_entities_mut(&mut self) -> impl Iterator<Item = &mut HighEntity> {
-        self.high_entities.iter_mut()
+    #[must_use]
+    pub fn high_entity_count(&self) -> usize {
+        self.high_entities.len()
+    }
+
+    #[inline]
+    pub fn remove_high_entity(&mut self, index: usize) {
+        self.high_entities.swap_remove(index);
+        self.high_entity_lookup.remove(&index);
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn find_high_entity_index(&self, entity_index: usize) -> Option<usize> {
+        self.high_entity_lookup.get(&entity_index).copied()
     }
 
     #[inline]
@@ -208,10 +230,10 @@ impl PluginGameState {
     ) -> usize {
         let index = self.entities.len();
         self.entities.push(player);
-        self.make_high(index, center, tile_size) // Assume players always on camera
+        self.make_high_entity_relative_to(index, center, tile_size)
     }
 
-    fn make_high(
+    fn make_high_entity_relative_to(
         &mut self,
         entity_index: usize,
         center: &WorldCoordinate,
@@ -219,9 +241,15 @@ impl PluginGameState {
     ) -> usize {
         let entity = &self.entities[entity_index];
         let position = center.distance_to(entity.coordinate(), tile_size);
+        self.make_high_entity(entity_index, position)
+    }
+
+    pub fn make_high_entity(&mut self, entity_index: usize, position: Vector2d<Length>) -> usize {
         let high_entity = HighEntity::new(entity_index, position);
         let high_entity_index = self.high_entities.len();
         self.high_entities.push(high_entity);
+        self.high_entity_lookup
+            .insert(entity_index, high_entity_index);
         high_entity_index
     }
 
