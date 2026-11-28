@@ -168,6 +168,7 @@ impl PluginGameState {
     }
 
     #[inline]
+    #[cfg(feature = "tile_render_debug")]
     pub fn players(&self) -> impl Iterator<Item = &Entity> {
         self.controller_player_indexes
             .iter()

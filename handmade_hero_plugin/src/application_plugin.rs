@@ -43,6 +43,7 @@ use std::io::Cursor;
 use uom::num::Zero;
 use uom::si::acceleration::meter_per_second_squared;
 use uom::si::frequency::hertz;
+#[cfg(feature = "audio_debug")]
 use uom::si::ratio::ratio;
 use uom::si::time::second;
 
@@ -181,7 +182,11 @@ impl ApplicationPlugin {
 
         Self::ensure_chunks(plugin_state, &viewport);
 
-        let _ = Self::render_chunk(plugin_state, &viewport, buffer);
+        #[cfg(not(feature = "tile_render_debug"))]
+        let _ = Self::render_floor(&viewport, buffer);
+
+        #[cfg(feature = "tile_render_debug")]
+        let _ = Self::render_tile_debug(plugin_state, &viewport, buffer);
 
         self.update_and_render_players(game_state, input_state, plugin_state, &viewport, buffer);
 
@@ -338,74 +343,76 @@ impl ApplicationPlugin {
         }
     }
 
-    fn render_chunk(
+    fn floor_color() -> Color<u8> {
+        Color::from_rgb(0xCC, 0xCC, 0xCC)
+    }
+
+    /// Fills the whole buffer with the floor color, ready for the entities to be drawn over it.
+    #[cfg(not(feature = "tile_render_debug"))]
+    fn render_floor(viewport: &Viewport, buffer: &mut BackBuffer) -> Result<()> {
+        let pixels = buffer.pixels_mut();
+        let color = Self::floor_color();
+        Self::render_rectangle(viewport, &viewport.bounds_px(), color, pixels)
+    }
+
+    /// Draws the floor in a way that makes mistakes in chunk generation and coordinate math
+    /// visible. Space with no generated chunk behind it is magenta, and the tile each player's
+    /// coordinate resolves to is black.
+    #[cfg(feature = "tile_render_debug")]
+    fn render_tile_debug(
         plugin_state: &PluginGameState,
         viewport: &Viewport,
         buffer: &mut BackBuffer,
     ) -> Result<()> {
         let pixels = buffer.pixels_mut();
+        let missing_chunk_color = Color::from_rgb(0xCC, 0x00, 0xCC);
+        Self::render_rectangle(viewport, &viewport.bounds_px(), missing_chunk_color, pixels)?;
 
+        // Every generated chunk in view on the camera's floor covers the magenta with floor.
         let world = plugin_state.world();
         let tile_size = world.tile_size();
-        let half_tile_size = tile_size / 2.0;
+        let half_tile = Vector2d::splat(tile_size / 2.0);
+        let chunk_height = f32::from(world.rows()) * tile_size;
+        let chunk_width = f32::from(world.columns()) * tile_size;
         let center = Self::view_center(plugin_state);
-        let (center_x_offset, center_y_offset) = center.tile_offset().to_tuple();
         let [width, height] = viewport.bounds().values();
-        let tiles_x = Self::tiles_to_edge(width / 2.0, tile_size);
-        let tiles_y = Self::tiles_to_edge(height / 2.0, tile_size);
-        for tiles_up in -tiles_y..=tiles_y {
-            let delta_y = f32::from(tiles_up) * tile_size;
-            for tiles_right in -tiles_x..=tiles_x {
-                let delta_x = f32::from(tiles_right) * tile_size;
-                let left = delta_x - center_x_offset - half_tile_size;
-                let bottom = delta_y - center_y_offset - half_tile_size;
-                let tile_rectangle = Rectangle::new(bottom, left, tile_size, tile_size);
-                let tile_rectangle = viewport.to_buffer_rectangle(&tile_rectangle);
-                // Tiles beyond the camera's room are blacked out, so the space around the chunk
-                // shows up as bars rather than a peek into the neighboring chunks.
-                let tile = center.shifted_tiles(tiles_right, tiles_up);
-                let color = Self::determine_tile_color(
-                    plugin_state,
-                    tile.chunk_key(),
-                    tile.tile_x(),
-                    tile.tile_y(),
-                );
-                Self::render_rectangle(viewport, &tile_rectangle, Color::from(color), pixels)?;
+        let half_view = Vector2d::from_x_y(width, height) / 2.0;
+        let min = center.shifted(-half_view, tile_size).chunk_key();
+        let max = center.shifted(half_view, tile_size).chunk_key();
+        for y in min.y()..=max.y() {
+            for x in min.x()..=max.x() {
+                let key = ChunkKey::at_x_y_z(x, y, min.z());
+                if world.get_chunk(key).is_none() {
+                    continue;
+                }
+                // A new coordinate sits at the center of the chunk's bottom-left tile.
+                let corner_tile = WorldCoordinate::new(world, key);
+                let bottom_left = center.distance_to(&corner_tile, tile_size) - half_tile;
+                let chunk_rectangle =
+                    Rectangle::new(bottom_left.y(), bottom_left.x(), chunk_height, chunk_width);
+                let chunk_rectangle = viewport.to_buffer_rectangle(&chunk_rectangle);
+                let color = Self::floor_color();
+                Self::render_rectangle(viewport, &chunk_rectangle, color, pixels)?;
             }
         }
-        Ok(())
-    }
 
-    /// Counts the tiles, beyond the center, needed to reach a screen edge `distance`
-    /// from the center.
-    #[expect(clippy::cast_possible_truncation)]
-    fn tiles_to_edge(distance: Length, tile_size: Length) -> i16 {
-        (distance / tile_size).get::<ratio>().ceil() as i16
-    }
-
-    fn determine_tile_color(
-        plugin_state: &PluginGameState,
-        chunk_key: ChunkKey,
-        tile_x: u8,
-        tile_y: u8,
-    ) -> Color<f32> {
-        let world = plugin_state.world();
-        let tile = world.get_chunk(chunk_key).map(|c| c[(tile_y, tile_x)]);
-        if tile.is_some() {
-            let is_player_coordinate = plugin_state.players().any(|p| {
-                let coordinate = p.coordinate();
-                chunk_key == coordinate.chunk_key()
-                    && tile_y == coordinate.tile_y()
-                    && tile_x == coordinate.tile_x()
-            });
-            return if is_player_coordinate {
-                Color::from(Color::from_rgb(0x00, 0x00, 0x00))
-            } else {
-                Color::from(Color::from_rgb(0xCC, 0xCC, 0xCC))
-            };
+        let player_tile_color = Color::from_rgb(0x00, 0x00, 0x00);
+        for player in plugin_state.players() {
+            let coordinate = player.coordinate();
+            if coordinate.chunk_key().z() != center.chunk_key().z() {
+                continue;
+            }
+            // Backing the offset within the tile out of the player's position leaves the
+            // center of the tile the player is in.
+            let position = center.distance_to(coordinate, tile_size);
+            let (offset_x, offset_y) = coordinate.tile_offset().to_tuple();
+            let tile_center = Point2d::from_x_y(position.x() - offset_x, position.y() - offset_y);
+            let tile_rectangle =
+                Rectangle::from_center_height_width(tile_center, tile_size, tile_size);
+            let tile_rectangle = viewport.to_buffer_rectangle(&tile_rectangle);
+            Self::render_rectangle(viewport, &tile_rectangle, player_tile_color, pixels)?;
         }
-        // Fallback color
-        Color::from(Color::from_rgb(0xCC, 0x00, 0xCC))
+        Ok(())
     }
 
     fn update_and_render_players(
