@@ -8,6 +8,8 @@ use std::collections::hash_map::Entry;
 #[derive(Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct World {
+    // TODO - Store something along with chunks.
+    #[expect(clippy::zero_sized_map_values)]
     chunks: HashMap<ChunkKey, Chunk>,
     tile_size: Length,
     rows: u8,
@@ -20,6 +22,7 @@ impl World {
 
     #[inline]
     #[must_use]
+    #[expect(clippy::zero_sized_map_values)]
     pub fn new(rows: u8, columns: u8, tile_size: Length) -> Self {
         let chunks = HashMap::new();
         Self {
@@ -52,10 +55,7 @@ impl World {
         let entry = self.chunks.entry(key);
         match entry {
             Entry::Occupied(o) => (o.into_mut(), false),
-            Entry::Vacant(v) => {
-                let chunk = Chunk::new(self.rows, self.columns);
-                (v.insert(chunk), true)
-            }
+            Entry::Vacant(v) => (v.insert(Chunk), true),
         }
     }
 

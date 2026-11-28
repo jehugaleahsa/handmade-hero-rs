@@ -31,11 +31,12 @@ pub fn initialize_chunk(plugin_state: &mut PluginGameState, key: ChunkKey) {
 }
 
 fn build_chunk(plugin_state: &mut PluginGameState, key: ChunkKey, doors: [bool; 4]) {
-    let Some(chunk) = plugin_state.world().get_chunk(key) else {
+    let world = plugin_state.world();
+    if world.get_chunk(key).is_none() {
         return;
-    };
-    let rows = i16::from(chunk.rows());
-    let columns = i16::from(chunk.columns());
+    }
+    let rows = i16::from(world.rows());
+    let columns = i16::from(world.columns());
     debug_assert!(rows > 0 && rows % 2 == 1);
     debug_assert!(columns > 0 && columns % 2 == 1);
 
