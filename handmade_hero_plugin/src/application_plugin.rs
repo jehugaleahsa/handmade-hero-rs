@@ -750,9 +750,7 @@ impl ApplicationPlugin {
                 if curtain.contains_point(point) {
                     high_entity_index += 1;
                 } else {
-                    if let Some(entity) = plugin_state.entity_mut(high_entity.index()) {
-                        *entity.coordinate_mut() = center.shifted(position);
-                    }
+                    // The entity's coordinate needs no update here - it's already current.
                     plugin_state.remove_high_entity(high_entity_index);
                 }
             }
@@ -1062,5 +1060,44 @@ impl Application for ApplicationPlugin {
             Self::write_sound_direct(game_state, plugin_state, samples);
             Self::capture_audio_flip(game_state, plugin_state);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        application_plugin::ApplicationPlugin,
+        chunk_key::ChunkKey,
+        entity::{Entity, EntityKind},
+        plugin_game_state::PluginGameState,
+        world_coordinate::WorldCoordinate,
+    };
+
+    #[test]
+    fn demoting_an_entity_on_another_floor_leaves_it_where_it_was() {
+        let mut plugin_state = PluginGameState::new();
+        let tile_size = plugin_state.world().tile_size();
+        let old_camera = plugin_state.camera_position().clone();
+        // A wall one floor above the camera, three tiles to its right.
+        let wall_coordinate = old_camera.shifted_tiles(3, 0).elevated(1);
+        let wall = Entity::new(
+            EntityKind::Wall,
+            wall_coordinate.clone(),
+            tile_size,
+            tile_size,
+        );
+        let wall_index = plugin_state.add_entity_as_high(wall, &old_camera);
+
+        // The camera moves far enough away that the wall stops being high.
+        let far_chunk = ChunkKey::at_x_y_z(3, 0, 0);
+        let new_camera = WorldCoordinate::new(plugin_state.world(), far_chunk).centered();
+        *plugin_state.camera_position_mut() = new_camera.clone();
+        let offset = new_camera.distance_to(&old_camera);
+        ApplicationPlugin::adjust_high_entities(&mut plugin_state, offset);
+
+        assert_eq!(plugin_state.find_high_entity_index(wall_index), None);
+        let coordinate = plugin_state.entity(wall_index).unwrap().coordinate();
+        assert_eq!(coordinate.chunk_key(), wall_coordinate.chunk_key());
+        assert!(coordinate.is_same_tile(&wall_coordinate));
     }
 }
