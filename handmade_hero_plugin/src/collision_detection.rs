@@ -177,13 +177,22 @@ fn detect_collision(
             collided_with = Some(high_entity_index);
         }
     }
-    let actual_end = starting + distance * min_percent;
+    // Stopping exactly on a wall risks floating-point rounding placing the entity inside it on
+    // the next move, so stop just short of it. Backing off only here, once the nearest wall is
+    // known, keeps the walls compared by where the move actually reaches them.
+    let stop_percent = if collided_with.is_some() {
+        (min_percent - STOP_SHORT_FRACTION).max(0.0)
+    } else {
+        min_percent
+    };
+    let actual_end = starting + distance * stop_percent;
     (actual_end, wall_normal, collided_with)
 }
 
 /// Tests whether a move crosses a wall running parallel to the y-axis at `wall_x`, between
-/// `min_y` and `max_y`, sooner than `t_min`. On a hit, `t_min` is lowered to stop just short of
-/// the wall. The horizontal walls use the same test with x and y swapped in every argument.
+/// `min_y` and `max_y`, sooner than `min_percent`. On a hit, returns the fraction of the move
+/// at which the wall is reached, which the caller takes as the new `min_percent`. The
+/// horizontal walls use the same test with x and y swapped in every argument.
 /// A wall only blocks movement heading into the side it faces. `facing` is `-1.0` when that
 /// side looks toward negative x and `1.0` when it looks toward positive x. Movement along the
 /// wall or away from it is never a hit, so an entity resting on a wall can always back off it.
@@ -216,10 +225,7 @@ fn test_wall(
     if y < min_y || y > max_y {
         return None;
     }
-    // Stopping exactly on the wall risks floating-point rounding placing the entity inside it
-    // on the next move, so stop just short of it.
-    let new_min_percent = (percent - STOP_SHORT_FRACTION).max(0.0);
-    Some(new_min_percent)
+    Some(percent)
 }
 
 #[inline]
@@ -259,7 +265,11 @@ mod tests {
         let key = ChunkKey::at_x_y_z(0, 0, 0);
         plugin_state.world_mut().add_chunk(key);
         chunk_generation::initialize_chunk(plugin_state, key);
+        add_player(plugin_state, offset)
+    }
 
+    /// Puts a player `offset` from the camera. Returns the player's entity index.
+    fn add_player(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> usize {
         let tile_size = plugin_state.world().tile_size();
         let camera = plugin_state.camera_position().clone();
         let coordinate = camera.shifted(offset, tile_size);
@@ -406,5 +416,60 @@ mod tests {
         let new_position = move_player_past_another(first, second, 1, distance);
 
         assert_eq!(new_position, first + distance);
+    }
+
+    /// Adds a wall the size of a tile, centered `offset` from the camera.
+    fn add_wall(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) {
+        let tile_size = plugin_state.world().tile_size();
+        let half_tile_size = tile_size / 2.0;
+        let camera = plugin_state.camera_position().clone();
+        let coordinate = camera.shifted(offset, tile_size);
+        let mut wall = Entity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
+        let collision_deltas = CollisionDeltas {
+            top: half_tile_size,
+            bottom: -half_tile_size,
+            left: -half_tile_size,
+            right: half_tile_size,
+        };
+        wall.set_collision(collision_deltas);
+        plugin_state.add_entity_as_high(wall, &camera, tile_size);
+    }
+
+    #[test]
+    fn sliding_under_a_row_of_walls_is_not_stopped_by_the_seam_between_them() {
+        // Two walls sit side by side above the player. Moving up and to the right, the player
+        // reaches the underside of the left wall a hair before it reaches the line where the
+        // two walls meet. The right wall's side is buried against the left wall, so only the
+        // underside is really in the way, and the player keeps sliding to the right.
+        let mut plugin_state = PluginGameState::new();
+        let tile_size = plugin_state.world().tile_size().get::<meter>();
+        let half_tile_size = tile_size / 2.0;
+        let wall_y = 2.0;
+        // The right wall is added first so its buried side is tested before the underside.
+        add_wall(&mut plugin_state, meters(tile_size, wall_y));
+        add_wall(&mut plugin_state, meters(0.0, wall_y));
+
+        let step = 0.2;
+        let underside = wall_y - half_tile_size - PLAYER_TOP_METERS;
+        let seam = half_tile_size - PLAYER_HALF_WIDTH_METERS;
+        // Half the move reaches the underside. The seam is 0.05% of the move further on.
+        let start = meters(seam - step * 0.5005, underside - step * 0.5);
+        let entity_index = add_player(&mut plugin_state, start);
+        let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
+        let high_entity = plugin_state.high_entity(high_index).unwrap();
+        let entity = plugin_state.entity(entity_index).unwrap();
+
+        let result = collide_and_slide(
+            &plugin_state,
+            high_entity,
+            entity,
+            meters(step, step),
+            Vector2d::default(),
+        );
+
+        let tolerance = Length::new::<meter>(MAX_PENETRATION_METERS);
+        assert!(result.new_position().y() <= Length::new::<meter>(underside) + tolerance);
+        // Well past the seam, most of the way to where the move would end without the walls.
+        assert!(result.new_position().x() > Length::new::<meter>(seam + step * 0.25));
     }
 }
