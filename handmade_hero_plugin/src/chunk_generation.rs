@@ -218,9 +218,10 @@ fn mirror_neighbor_entity_type_or(
         // We control whether there's an entity or not.
         return generator();
     }
+    // The neighbor may be far enough from the camera that its entities are no longer high,
+    // so this searches every entity. An entity's coordinate says where it is either way.
     plugin_state
-        .high_entities()
-        .filter_map(|e| plugin_state.entity(e.index()))
+        .entities()
         .filter(|e| e.kind() == kind)
         .any(|e| e.coordinate().is_same_tile(neighbor_coordinate))
 }
@@ -374,5 +375,32 @@ mod tests {
         let is_wall = bottom_wall(&plugin_state, chunk_key, || true);
         // Since our neighbor had a door, we should have a door.
         assert!(!is_wall);
+    }
+
+    #[test]
+    fn shares_wall_with_neighbor_that_is_no_longer_high() {
+        let mut plugin_state = PluginGameState::new();
+        let neighbor_chunk_key = ChunkKey::at_x_y_z(-1, 0, 0);
+        let (_, neighbor_new) = plugin_state.world_mut().add_chunk(neighbor_chunk_key);
+        assert!(neighbor_new);
+
+        let chunk_key = ChunkKey::at_x_y_z(0, 0, 0);
+        let (_, center_new) = plugin_state.world_mut().add_chunk(chunk_key);
+        assert!(center_new);
+
+        build_chunk(
+            &mut plugin_state,
+            neighbor_chunk_key,
+            [false, false, false, false], // No doors
+        );
+
+        // The camera wandered off far enough that none of the neighbor's entities are high.
+        while plugin_state.high_entity_count() > 0 {
+            plugin_state.remove_high_entity(0);
+        }
+
+        let is_wall = left_wall(&plugin_state, chunk_key, || false);
+        // Since our neighbor had a wall, we should have a wall.
+        assert!(is_wall);
     }
 }

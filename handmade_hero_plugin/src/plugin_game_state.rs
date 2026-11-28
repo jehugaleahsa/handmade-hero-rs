@@ -62,6 +62,11 @@ impl PluginGameState {
     }
 
     #[inline]
+    pub fn entities(&self) -> impl Iterator<Item = &Entity> {
+        self.entities.iter()
+    }
+
+    #[inline]
     #[must_use]
     pub fn entity_count(&self) -> usize {
         self.entities.len()
