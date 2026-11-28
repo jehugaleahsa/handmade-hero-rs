@@ -101,7 +101,8 @@ fn detect_collision(
         let Some(entity) = plugin_state.entity(high_entity.index()) else {
             continue;
         };
-        if entity.coordinate().chunk_key() != moving_entity.coordinate().chunk_key() {
+        // Entities on other floors are not in the way.
+        if entity.coordinate().chunk_key().z() != moving_entity.coordinate().chunk_key().z() {
             continue;
         }
         let Some(collision) = entity.collision() else {
@@ -274,18 +275,20 @@ mod tests {
     }
 
     /// Puts two players in an otherwise empty world, `first` and `second` from the camera,
-    /// and moves the first one by `distance`. Returns where the first one ends up.
+    /// and moves the first one by `distance`. The first one is on the camera's floor and the
+    /// second is `second_floor` floors above it. Returns where the first one ends up.
     fn move_player_past_another(
         first: Vector2d<Length>,
         second: Vector2d<Length>,
+        second_floor: i16,
         distance: Vector2d<Length>,
     ) -> Vector2d<Length> {
         let mut plugin_state = PluginGameState::new();
         let tile_size = plugin_state.world().tile_size();
         let camera = plugin_state.camera_position().clone();
         let mut entity_indexes = Vec::new();
-        for offset in [first, second] {
-            let coordinate = camera.shifted(offset, tile_size);
+        for (offset, floor) in [(first, 0), (second, second_floor)] {
+            let coordinate = camera.shifted(offset, tile_size).elevated(floor);
             let mut player = Entity::new(EntityKind::Player, coordinate, tile_size, tile_size);
             let collision_deltas = CollisionDeltas {
                 top: Length::new::<meter>(PLAYER_TOP_METERS),
@@ -316,7 +319,7 @@ mod tests {
     #[test]
     fn player_moving_up_stops_when_its_top_reaches_the_other_players_bottom() {
         let new_position =
-            move_player_past_another(meters(0.0, 0.75), meters(0.0, 1.0), meters(0.0, 0.25));
+            move_player_past_another(meters(0.0, 0.75), meters(0.0, 1.0), 0, meters(0.0, 0.25));
 
         let limit = Length::new::<meter>(1.0 - PLAYER_TOP_METERS);
         let tolerance = Length::new::<meter>(MAX_PENETRATION_METERS);
@@ -327,7 +330,7 @@ mod tests {
     #[test]
     fn player_moving_down_stops_when_its_bottom_reaches_the_other_players_top() {
         let new_position =
-            move_player_past_another(meters(0.0, 0.25), meters(0.0, 0.0), meters(0.0, -0.25));
+            move_player_past_another(meters(0.0, 0.25), meters(0.0, 0.0), 0, meters(0.0, -0.25));
 
         let limit = Length::new::<meter>(PLAYER_TOP_METERS);
         let tolerance = Length::new::<meter>(MAX_PENETRATION_METERS);
@@ -371,5 +374,37 @@ mod tests {
         assert!(result.new_position().y() <= limit + tolerance);
         // The leftward part of the move is not blocked, so the player slides along the wall.
         assert!(result.new_position().x() < Length::new::<meter>(5.6));
+    }
+
+    /// How far right of the camera the room the camera is in ends and the next one begins.
+    fn right_room_edge() -> Length {
+        let plugin_state = PluginGameState::new();
+        let world = plugin_state.world();
+        f32::from(world.columns()) / 2.0 * world.tile_size()
+    }
+
+    #[test]
+    fn player_is_stopped_by_a_player_in_the_neighboring_room() {
+        // The players stand on either side of the line between two rooms.
+        let edge = right_room_edge().get::<meter>();
+        let first = meters(edge - 0.4, 0.0);
+        let second = meters(edge + 1.0, 0.0);
+
+        let new_position = move_player_past_another(first, second, 0, meters(0.75, 0.0));
+
+        let limit = second.x() - Length::new::<meter>(2.0 * PLAYER_HALF_WIDTH_METERS);
+        let tolerance = Length::new::<meter>(MAX_PENETRATION_METERS);
+        assert!(new_position.x() <= limit + tolerance);
+    }
+
+    #[test]
+    fn player_is_not_stopped_by_a_player_on_another_floor() {
+        let first = meters(0.0, 0.0);
+        let second = meters(1.0, 0.0);
+        let distance = meters(0.75, 0.0);
+
+        let new_position = move_player_past_another(first, second, 1, distance);
+
+        assert_eq!(new_position, first + distance);
     }
 }
