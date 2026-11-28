@@ -54,7 +54,7 @@ pub fn collide_and_slide(
     let mut collided_with = None;
 
     for _ in 0..MAX_SLIDE_ITERATIONS {
-        let (mut next_position, wall_normal, mut next_collided_with) = detect_collision(
+        let (next_position, wall_normal, next_collided_with) = detect_collision(
             plugin_state,
             entity,
             high_entity,
@@ -63,10 +63,6 @@ pub fn collide_and_slide(
             collision_deltas,
         );
         let ending = new_position + remaining_distance;
-        if next_position.length_squared() > ending.length_squared() {
-            next_position = ending;
-            next_collided_with = None;
-        }
         new_position = next_position;
         new_velocity -= new_velocity.dot(wall_normal) * wall_normal;
         remaining_distance = ending - new_position;
@@ -230,4 +226,86 @@ fn to_wall_normal(x: f32, y: f32) -> Vector2d<Ratio> {
     let x = Ratio::new::<ratio>(x);
     let y = Ratio::new::<ratio>(y);
     Vector2d::from_x_y(x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use handmade_hero_interface::{units::si::length::Length, vector_2d::Vector2d};
+    use uom::si::length::meter;
+
+    use crate::{
+        chunk_generation,
+        chunk_key::ChunkKey,
+        collision_deltas::CollisionDeltas,
+        collision_detection::{MAX_PENETRATION_METERS, collide_and_slide},
+        entity::{Entity, EntityKind},
+        plugin_game_state::PluginGameState,
+    };
+
+    const PLAYER_TOP_METERS: f32 = 0.1;
+    const PLAYER_HALF_WIDTH_METERS: f32 = 0.5;
+
+    fn meters(x: f32, y: f32) -> Vector2d<Length> {
+        let x = Length::new::<meter>(x);
+        let y = Length::new::<meter>(y);
+        Vector2d::from_x_y(x, y)
+    }
+
+    /// Builds the room the camera starts in and puts a player in it, `offset` from the
+    /// camera. Returns the player's high entity index.
+    fn add_player_to_room(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> usize {
+        let key = ChunkKey::at_x_y_z(0, 0, 0);
+        plugin_state.world_mut().add_chunk(key);
+        chunk_generation::initialize_chunk(plugin_state, key);
+
+        let tile_size = plugin_state.world().tile_size();
+        let camera = plugin_state.camera_position().clone();
+        let coordinate = camera.shifted(offset, tile_size);
+        let mut player = Entity::new(EntityKind::Player, coordinate, tile_size, tile_size);
+        let collision_deltas = CollisionDeltas {
+            top: Length::new::<meter>(PLAYER_TOP_METERS),
+            bottom: Length::new::<meter>(0.0),
+            left: Length::new::<meter>(-PLAYER_HALF_WIDTH_METERS),
+            right: Length::new::<meter>(PLAYER_HALF_WIDTH_METERS),
+        };
+        player.set_collision(collision_deltas);
+        plugin_state.add_entity_as_high(player, &camera, tile_size)
+    }
+
+    /// How far above the camera the player's position can get before the top of its collision
+    /// box reaches the bottom face of the room's top wall.
+    fn top_wall_limit(plugin_state: &PluginGameState) -> Length {
+        let world = plugin_state.world();
+        let tile_size = world.tile_size();
+        let rows_above_center = f32::from(world.rows() / 2);
+        let half_tile_size = tile_size / 2.0;
+        let player_top = Length::new::<meter>(PLAYER_TOP_METERS);
+        rows_above_center * tile_size - half_tile_size - player_top
+    }
+
+    #[test]
+    fn diagonal_move_toward_the_camera_stops_at_the_wall() {
+        // Up and to the right of the camera, just under the top wall and well clear of where a
+        // door could be. Moving up and to the left heads into the wall while getting closer to
+        // the camera.
+        let mut plugin_state = PluginGameState::new();
+        let limit = top_wall_limit(&plugin_state);
+        let start_y = limit.get::<meter>() - 0.05;
+        let high_index = add_player_to_room(&mut plugin_state, meters(5.6, start_y));
+        let high_entity = plugin_state.high_entity(high_index).unwrap();
+        let entity = plugin_state.entity(high_entity.index()).unwrap();
+
+        let result = collide_and_slide(
+            &plugin_state,
+            high_entity,
+            entity,
+            meters(-0.1, 0.1),
+            Vector2d::default(),
+        );
+
+        let tolerance = Length::new::<meter>(MAX_PENETRATION_METERS);
+        assert!(result.new_position().y() <= limit + tolerance);
+        // The leftward part of the move is not blocked, so the player slides along the wall.
+        assert!(result.new_position().x() < Length::new::<meter>(5.6));
+    }
 }
