@@ -93,8 +93,13 @@ impl PluginGameState {
 
     #[inline]
     pub fn remove_high_entity(&mut self, index: usize) {
-        self.high_entities.swap_remove(index);
-        self.high_entity_lookup.remove(&index);
+        let removed = self.high_entities.swap_remove(index);
+        self.high_entity_lookup.remove(&removed.index());
+        // `swap_remove` fills the gap with the last high entity, whose lookup entry still
+        // names the slot it was moved out of.
+        if let Some(moved) = self.high_entities.get(index) {
+            self.high_entity_lookup.insert(moved.index(), index);
+        }
     }
 
     #[inline]
@@ -278,5 +283,47 @@ impl PluginGameState {
     #[inline]
     pub fn set_zoom(&mut self, value: f32) {
         self.zoom = value;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        chunk_key::ChunkKey,
+        entity::{Entity, EntityKind},
+        plugin_game_state::PluginGameState,
+        world_coordinate::WorldCoordinate,
+    };
+
+    /// Adds a wall as a high entity and returns its entity index.
+    fn add_wall(plugin_state: &mut PluginGameState) -> usize {
+        let tile_size = plugin_state.world().tile_size();
+        let key = ChunkKey::at_x_y_z(0, 0, 0);
+        let coordinate = WorldCoordinate::new(plugin_state.world(), key);
+        let wall = Entity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
+        let camera = plugin_state.camera_position().clone();
+        let high_index = plugin_state.add_entity_as_high(wall, &camera, tile_size);
+        plugin_state.high_entity(high_index).unwrap().index()
+    }
+
+    #[test]
+    fn removing_a_high_entity_keeps_the_lookup_in_step() {
+        let mut plugin_state = PluginGameState::new();
+        let first = add_wall(&mut plugin_state);
+        let middle = add_wall(&mut plugin_state);
+        let last = add_wall(&mut plugin_state);
+        let removed_slot = plugin_state.find_high_entity_index(first).unwrap();
+
+        plugin_state.remove_high_entity(removed_slot);
+
+        // The removed entity is no longer high, so it can be promoted again later.
+        assert_eq!(plugin_state.find_high_entity_index(first), None);
+        // Every remaining entity's lookup entry leads back to its own high entity, including
+        // the one that was moved to fill the gap.
+        for entity_index in [middle, last] {
+            let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
+            let high_entity = plugin_state.high_entity(high_index).unwrap();
+            assert_eq!(high_entity.index(), entity_index);
+        }
     }
 }
