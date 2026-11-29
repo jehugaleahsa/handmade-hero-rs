@@ -1,7 +1,7 @@
 use crate::chunk_key::ChunkKey;
 use crate::collision_deltas::CollisionDeltas;
-use crate::entity::{Entity, EntityKind};
-use crate::high_entity::HighEntity;
+use crate::entity::{Entity, EntityKind, LowEntityIndex};
+use crate::high_entity::{HighEntity, HighEntityIndex};
 use crate::image::Image;
 use crate::player::Player;
 use crate::viewport::Viewport;
@@ -263,7 +263,7 @@ impl ApplicationPlugin {
         controller.left_trigger_ratio() != 0.0 || controller.right_trigger_ratio() != 0.0
     }
 
-    fn add_player(plugin_state: &mut PluginGameState, back_buffer: &BackBuffer) -> usize {
+    fn add_player(plugin_state: &mut PluginGameState, back_buffer: &BackBuffer) -> LowEntityIndex {
         let player = Self::create_player(plugin_state, back_buffer);
         let center = Self::view_center(plugin_state).clone();
         plugin_state.add_entity_as_high(player, &center)
@@ -737,8 +737,9 @@ impl ApplicationPlugin {
         let max_width = tile_size * f32::from(plugin_state.world().columns()) * 1.5;
         let curtain = Rectangle::new(-max_height, -max_width, max_height * 2.0, max_width * 2.0);
         // Update the camera-relative positions when entering a new chunk
-        let mut high_entity_index = 0;
-        while high_entity_index < plugin_state.high_entity_count() {
+        let mut index = 0;
+        while index < plugin_state.high_entity_count() {
+            let high_entity_index = HighEntityIndex(index);
             if let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) {
                 *high_entity.position_mut() += offset;
             }
@@ -748,7 +749,7 @@ impl ApplicationPlugin {
                 let [x, y] = position.values();
                 let point = Point2d::from_x_y(x, y);
                 if curtain.contains_point(point) {
-                    high_entity_index += 1;
+                    index += 1;
                 } else {
                     // The entity's coordinate needs no update here - it's already current.
                     plugin_state.remove_high_entity(high_entity_index);
@@ -758,6 +759,7 @@ impl ApplicationPlugin {
 
         // NOTE: This is going to be grow increasingly slow as more entities are created
         for entity_index in 0..plugin_state.entity_count() {
+            let entity_index = LowEntityIndex(entity_index);
             if plugin_state.find_high_entity_index(entity_index).is_some() {
                 continue; // Already a high entity
             }

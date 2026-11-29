@@ -246,7 +246,7 @@ mod tests {
         chunk_key::ChunkKey,
         collision_deltas::CollisionDeltas,
         collision_detection::{MAX_PENETRATION_METERS, collide_and_slide},
-        entity::{Entity, EntityKind},
+        entity::{Entity, EntityKind, LowEntityIndex},
         plugin_game_state::PluginGameState,
     };
 
@@ -261,7 +261,10 @@ mod tests {
 
     /// Builds the room the camera starts in and puts a player in it, `offset` from the
     /// camera. Returns the player's entity index.
-    fn add_player_to_room(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> usize {
+    fn add_player_to_room(
+        plugin_state: &mut PluginGameState,
+        offset: Vector2d<Length>,
+    ) -> LowEntityIndex {
         let key = ChunkKey::at_x_y_z(0, 0, 0);
         plugin_state.world_mut().add_chunk(key);
         chunk_generation::initialize_chunk(plugin_state, key);
@@ -269,7 +272,7 @@ mod tests {
     }
 
     /// Puts a player `offset` from the camera. Returns the player's entity index.
-    fn add_player(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> usize {
+    fn add_player(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> LowEntityIndex {
         let tile_size = plugin_state.world().tile_size();
         let camera = plugin_state.camera_position().clone();
         let coordinate = camera.shifted(offset);

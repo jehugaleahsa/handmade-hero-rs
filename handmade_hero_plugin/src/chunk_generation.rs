@@ -271,6 +271,7 @@ mod tests {
     use crate::{
         chunk_generation::{bottom_wall, build_chunk, left_wall, right_wall, top_wall},
         chunk_key::ChunkKey,
+        high_entity::HighEntityIndex,
         plugin_game_state::PluginGameState,
         world_coordinate::WorldCoordinate,
     };
@@ -394,7 +395,7 @@ mod tests {
 
         // The camera wandered off far enough that none of the neighbor's entities are high.
         while plugin_state.high_entity_count() > 0 {
-            plugin_state.remove_high_entity(0);
+            plugin_state.remove_high_entity(HighEntityIndex(0));
         }
 
         let is_wall = left_wall(&plugin_state, chunk_key, || false);

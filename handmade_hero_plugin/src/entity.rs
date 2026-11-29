@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{collision_deltas::CollisionDeltas, world_coordinate::WorldCoordinate};
 
+#[derive(Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Clone, Copy)]
+pub struct LowEntityIndex(pub usize);
+
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 pub enum EntityKind {
     Player,

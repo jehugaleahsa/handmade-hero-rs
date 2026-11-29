@@ -1,10 +1,13 @@
-use crate::{entity::Entity, high_entity::HighEntity};
+use crate::{
+    entity::Entity,
+    high_entity::{HighEntity, HighEntityIndex},
+};
 
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct Player<'a> {
     entity: &'a Entity,
-    high_entity_index: usize,
+    high_entity_index: HighEntityIndex,
     high_entity: &'a HighEntity,
     controller_index: usize,
     primary: bool,
@@ -16,7 +19,7 @@ impl<'a> Player<'a> {
     #[must_use]
     pub fn new(
         entity: &'a Entity,
-        high_entity_index: usize,
+        high_entity_index: HighEntityIndex,
         high_entity: &'a HighEntity,
         controller_index: usize,
         primary: bool,
@@ -49,7 +52,7 @@ impl<'a> Player<'a> {
 #[allow(dead_code)]
 pub struct PlayerMut<'a> {
     entity: &'a mut Entity,
-    high_entity_index: usize,
+    high_entity_index: HighEntityIndex,
     high_entity: &'a mut HighEntity,
     controller_index: usize,
     primary: bool,
@@ -61,7 +64,7 @@ impl<'a> PlayerMut<'a> {
     #[must_use]
     pub fn new(
         entity: &'a mut Entity,
-        high_entity_index: usize,
+        high_entity_index: HighEntityIndex,
         high_entity: &'a mut HighEntity,
         controller_index: usize,
         primary: bool,
