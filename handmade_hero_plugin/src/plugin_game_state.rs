@@ -1,3 +1,4 @@
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::entity::{Entity, LowEntityIndex};
@@ -271,12 +272,16 @@ impl PluginGameState {
         entity_index: LowEntityIndex,
         position: Vector2d<Length>,
     ) -> HighEntityIndex {
-        let high_entity = HighEntity::new(entity_index, position);
-        let high_entity_index = HighEntityIndex(self.high_entities.len());
-        self.high_entities.push(high_entity);
-        self.high_entity_lookup
-            .insert(entity_index, high_entity_index);
-        high_entity_index
+        match self.high_entity_lookup.entry(entity_index) {
+            Entry::Occupied(e) => *e.get(),
+            Entry::Vacant(e) => {
+                let high_entity = HighEntity::new(entity_index, position);
+                let high_entity_index = HighEntityIndex(self.high_entities.len());
+                self.high_entities.push(high_entity);
+                e.insert(high_entity_index);
+                high_entity_index
+            }
+        }
     }
 
     #[inline]
