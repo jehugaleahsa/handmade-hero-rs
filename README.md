@@ -1,6 +1,6 @@
 # handmade-hero-rs
 
-Casey Muratori's handmade hero - but in Rust! Because I like hard-mode.
+Casey Muratori's handmade hero - but in Rust! Because I like hard mode.
 
 ## Things got too crazy!
 
@@ -35,3 +35,13 @@ I am not Casey - I do not like emacs. I can `vi`, but I am not productive in it.
 ## Age of AI (2026-09-26)
 
 At work, I use AI to pretty much do all my coding. The speed is addictive, but half of my job is just reading and reviewing code. It's a constant struggle to stay in control ("hands on the wheel"). This project is now my chance to keep my coding skills sharp. The goal is to use AI as little as possible, except maybe to ask general questions. I want to think through designing solutions and write all the code by hand.
+
+## My thoughts on dynamic allocation
+
+I understand why Casey prefers allocating memory up front in arenas. He basically implements what's known as a bump allocator at some point. In a lot of ways, the system heap allocator is not too dissimilar. The heap allocator also requests blocks of memory from the operating system and then hands them out bits at a time. The big difference is that the system allocator will request more memory for you automatically, rather than crash, when you run out of memory. Another difference is that it might waste space tracking used/free space, deal with alignment, and other things you'd probably not think about. People who work in the embedded space have no choice over the matter, most of the time. For a game that is likely going to run on a desktop with at least 4GB of RAM plus a virtual file system, it's not a big concern \[for me].
+
+With Rust 1.100, they finally stabilized the `Allocator` specification. I started before that, so I would have basically been forced to use nightly-only features of play directly with Win32 memory management (`VirtualAlloc`). I also don't care that much: if someone is playing my game with 3,000 Chrome tabs open and an allocation fails, that's on them. Furthermore, I'm not going to jump through hoops and introduce unnecessary complexity to avoid built-in library support. I will use a `Vec` when it makes sense to use a `Vec` - a `HashMap` when it makes sense to use a `HashMap`!
+
+For some perspective, so far, my game is running in about 50MB of RAM - that's absolutely nothing. Later, when I add assets like images, meshes, etc., I will most likely be loading those upfront, so a crash happens right away, or on a separate thread with a fallback texture and logging enabled. And that's been a trend throughout the series so far - most heavy allocations happen during initialization. Later on, allocations and deallocations are for small entities - I would wager collections stay relatively close to the same size throughout the lifetime of the application, too.
+
+Hopefully soon, Rust will have a [panic-free alternative](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.push_within_capacity) to handling out-of-memory errors. My experience as an engineer, not working on safety critical applications, is the best thing to do when out of memory is to just die - and I feel like that approach is reasonable for a video game.
