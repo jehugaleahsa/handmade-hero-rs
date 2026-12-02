@@ -69,6 +69,10 @@ fn build_chunk(plugin_state: &mut PluginGameState, key: ChunkKey, doors: [bool; 
             add_entity(plugin_state, key, right, row, EntityKind::Wall);
         }
     }
+
+    if let Some(chunk) = plugin_state.world_mut().get_chunk_mut(key) {
+        chunk.set_initialized();
+    }
 }
 
 fn pick_doors(
@@ -280,11 +284,13 @@ mod tests {
     fn shares_door_with_left_neighbor() {
         let mut plugin_state = PluginGameState::new();
         let neighbor_chunk_key = ChunkKey::at_x_y_z(-1, 0, 0);
-        let (_, neighbor_new) = plugin_state.world_mut().add_chunk(neighbor_chunk_key);
+        let (_, neighbor_new) = plugin_state
+            .world_mut()
+            .get_or_add_chunk(neighbor_chunk_key);
         assert!(neighbor_new);
 
         let chunk_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let (_, center_new) = plugin_state.world_mut().add_chunk(chunk_key);
+        let (_, center_new) = plugin_state.world_mut().get_or_add_chunk(chunk_key);
         assert!(center_new);
 
         *plugin_state.camera_position_mut() =
@@ -305,11 +311,13 @@ mod tests {
     fn shares_door_with_right_neighbor() {
         let mut plugin_state = PluginGameState::new();
         let neighbor_chunk_key = ChunkKey::at_x_y_z(1, 0, 0);
-        let (_, neighbor_new) = plugin_state.world_mut().add_chunk(neighbor_chunk_key);
+        let (_, neighbor_new) = plugin_state
+            .world_mut()
+            .get_or_add_chunk(neighbor_chunk_key);
         assert!(neighbor_new);
 
         let chunk_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let (_, center_new) = plugin_state.world_mut().add_chunk(chunk_key);
+        let (_, center_new) = plugin_state.world_mut().get_or_add_chunk(chunk_key);
         assert!(center_new);
 
         *plugin_state.camera_position_mut() =
@@ -330,11 +338,13 @@ mod tests {
     fn shares_door_with_top_neighbor() {
         let mut plugin_state = PluginGameState::new();
         let neighbor_chunk_key = ChunkKey::at_x_y_z(0, 1, 0);
-        let (_, neighbor_new) = plugin_state.world_mut().add_chunk(neighbor_chunk_key);
+        let (_, neighbor_new) = plugin_state
+            .world_mut()
+            .get_or_add_chunk(neighbor_chunk_key);
         assert!(neighbor_new);
 
         let chunk_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let (_, center_new) = plugin_state.world_mut().add_chunk(chunk_key);
+        let (_, center_new) = plugin_state.world_mut().get_or_add_chunk(chunk_key);
         assert!(center_new);
 
         *plugin_state.camera_position_mut() =
@@ -355,11 +365,13 @@ mod tests {
     fn shares_door_with_bottom_neighbor() {
         let mut plugin_state = PluginGameState::new();
         let neighbor_chunk_key = ChunkKey::at_x_y_z(0, -1, 0);
-        let (_, neighbor_new) = plugin_state.world_mut().add_chunk(neighbor_chunk_key);
+        let (_, neighbor_new) = plugin_state
+            .world_mut()
+            .get_or_add_chunk(neighbor_chunk_key);
         assert!(neighbor_new);
 
         let chunk_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let (_, center_new) = plugin_state.world_mut().add_chunk(chunk_key);
+        let (_, center_new) = plugin_state.world_mut().get_or_add_chunk(chunk_key);
         assert!(center_new);
 
         *plugin_state.camera_position_mut() =
@@ -380,11 +392,13 @@ mod tests {
     fn shares_wall_with_neighbor_that_is_no_longer_high() {
         let mut plugin_state = PluginGameState::new();
         let neighbor_chunk_key = ChunkKey::at_x_y_z(-1, 0, 0);
-        let (_, neighbor_new) = plugin_state.world_mut().add_chunk(neighbor_chunk_key);
+        let (_, neighbor_new) = plugin_state
+            .world_mut()
+            .get_or_add_chunk(neighbor_chunk_key);
         assert!(neighbor_new);
 
         let chunk_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let (_, center_new) = plugin_state.world_mut().add_chunk(chunk_key);
+        let (_, center_new) = plugin_state.world_mut().get_or_add_chunk(chunk_key);
         assert!(center_new);
 
         build_chunk(

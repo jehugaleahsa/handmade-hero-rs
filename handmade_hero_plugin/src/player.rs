@@ -1,11 +1,12 @@
 use crate::{
-    entity::Entity,
+    entity::{Entity, LowEntityIndex},
     high_entity::{HighEntity, HighEntityIndex},
 };
 
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct Player<'a> {
+    entity_index: LowEntityIndex,
     entity: &'a Entity,
     high_entity_index: HighEntityIndex,
     high_entity: &'a HighEntity,
@@ -18,6 +19,7 @@ impl<'a> Player<'a> {
     #[inline]
     #[must_use]
     pub fn new(
+        entity_index: LowEntityIndex,
         entity: &'a Entity,
         high_entity_index: HighEntityIndex,
         high_entity: &'a HighEntity,
@@ -26,6 +28,7 @@ impl<'a> Player<'a> {
         enabled: bool,
     ) -> Self {
         Self {
+            entity_index,
             entity,
             high_entity_index,
             high_entity,
@@ -33,6 +36,12 @@ impl<'a> Player<'a> {
             primary,
             enabled,
         }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn entity_index(&self) -> LowEntityIndex {
+        self.entity_index
     }
 
     #[inline]
@@ -51,6 +60,7 @@ impl<'a> Player<'a> {
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct PlayerMut<'a> {
+    entity_index: LowEntityIndex,
     entity: &'a mut Entity,
     high_entity_index: HighEntityIndex,
     high_entity: &'a mut HighEntity,
@@ -63,6 +73,7 @@ impl<'a> PlayerMut<'a> {
     #[inline]
     #[must_use]
     pub fn new(
+        entity_index: LowEntityIndex,
         entity: &'a mut Entity,
         high_entity_index: HighEntityIndex,
         high_entity: &'a mut HighEntity,
@@ -71,6 +82,7 @@ impl<'a> PlayerMut<'a> {
         enabled: bool,
     ) -> Self {
         Self {
+            entity_index,
             entity,
             high_entity_index,
             high_entity,
@@ -78,6 +90,13 @@ impl<'a> PlayerMut<'a> {
             primary,
             enabled,
         }
+    }
+
+    #[inline]
+    #[must_use]
+    #[allow(dead_code)]
+    pub fn entity_index(&self) -> LowEntityIndex {
+        self.entity_index
     }
 
     #[inline]

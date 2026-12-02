@@ -266,7 +266,7 @@ mod tests {
         offset: Vector2d<Length>,
     ) -> LowEntityIndex {
         let key = ChunkKey::at_x_y_z(0, 0, 0);
-        plugin_state.world_mut().add_chunk(key);
+        plugin_state.world_mut().get_or_add_chunk(key);
         chunk_generation::initialize_chunk(plugin_state, key);
         add_player(plugin_state, offset)
     }

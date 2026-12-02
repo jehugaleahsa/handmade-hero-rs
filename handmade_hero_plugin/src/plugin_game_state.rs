@@ -210,6 +210,7 @@ impl PluginGameState {
             .is_some_and(|ix| ix == controller_index);
         let enabled = !self.is_player_disabled(entity_index);
         let player = Player::new(
+            entity_index,
             entity,
             high_index,
             high_entity,
@@ -233,6 +234,7 @@ impl PluginGameState {
             .is_some_and(|ix| ix == controller_index);
         let enabled = !self.player_disabled.contains(&entity_index);
         let player = PlayerMut::new(
+            entity_index,
             entity,
             high_index,
             high_entity,
@@ -247,12 +249,14 @@ impl PluginGameState {
     #[inline]
     pub fn add_entity_as_high(
         &mut self,
-        player: Entity,
+        entity: Entity,
         center: &WorldCoordinate,
     ) -> LowEntityIndex {
-        let index = self.entities.len();
-        self.entities.push(player);
-        let index = LowEntityIndex(index);
+        let index = LowEntityIndex(self.entities.len());
+        let chunk_key = entity.coordinate().chunk_key();
+        self.entities.push(entity);
+        let (chunk, _) = self.world.get_or_add_chunk(chunk_key);
+        chunk.add_entity(index);
         self.make_high_entity_relative_to(index, center);
         index
     }
@@ -282,6 +286,25 @@ impl PluginGameState {
                 high_entity_index
             }
         }
+    }
+
+    pub fn move_entity(&mut self, entity_index: LowEntityIndex, new_coordinate: WorldCoordinate) {
+        let Some(entity) = self.entities.get(entity_index.0) else {
+            return;
+        };
+        let old_chunk_key = entity.coordinate().chunk_key();
+        let new_chunk_key = new_coordinate.chunk_key();
+        if old_chunk_key == new_chunk_key {
+            return;
+        }
+        if let Some(old_chunk) = self.world.get_chunk_mut(old_chunk_key) {
+            old_chunk.remove_entity(entity_index);
+        }
+        if let Some(entity) = self.entities.get_mut(entity_index.0) {
+            *entity.coordinate_mut() = new_coordinate;
+        }
+        let (chunk, _) = self.world.get_or_add_chunk(new_chunk_key);
+        chunk.add_entity(entity_index);
     }
 
     #[inline]

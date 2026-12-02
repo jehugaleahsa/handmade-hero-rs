@@ -335,7 +335,9 @@ impl ApplicationPlugin {
         for y in min.y()..=max.y() {
             for x in min.x()..=max.x() {
                 let key = ChunkKey::at_x_y_z(x, y, z);
-                if let (_, true) = plugin_state.world_mut().add_chunk(key) {
+                if let (chunk, _) = plugin_state.world_mut().get_or_add_chunk(key)
+                    && !chunk.initialized()
+                {
                     initializer(plugin_state, key);
                 }
             }
@@ -433,6 +435,7 @@ impl ApplicationPlugin {
                     // Render non-primary players immediately. Only render the primary
                     // player if input was provided. Otherwise, fallback to the keyboard.
                     // This prevents double movement for the primary player.
+                    let player_index = player.entity_index();
                     let is_not_primary = plugin_state
                         .primary_controller_index()
                         .is_none_or(|pi| pi != index);
@@ -441,14 +444,15 @@ impl ApplicationPlugin {
                     {
                         let old_coordinate = player.entity().coordinate().clone();
                         *player.high_entity().position_mut() = new_position;
-                        Self::update_entity(player.entity(), &new_coordinate, new_velocity);
+                        *player.entity().velocity_mut() = new_velocity;
                         if let Some(offset) =
                             Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
                         {
                             Self::adjust_high_entities(plugin_state, offset);
                         }
-                        primary_rendered = provided;
                     }
+                    plugin_state.move_entity(player_index, new_coordinate);
+                    primary_rendered = provided;
                 }
             }
         }
@@ -461,18 +465,20 @@ impl ApplicationPlugin {
             {
                 let (new_coordinate, new_position, new_velocity, _) =
                     Self::find_player_motion(game_state, plugin_state, keyboard, &player);
+                let player_index = player.entity_index();
                 if let Some(mut player) =
                     plugin_state.player_by_controller_index_mut(PluginGameState::KEYBOARD_INDEX)
                 {
                     let old_coordinate = player.entity().coordinate().clone();
                     *player.high_entity().position_mut() = new_position;
-                    Self::update_entity(player.entity(), &new_coordinate, new_velocity);
+                    *player.entity().velocity_mut() = new_velocity;
                     if let Some(offset) =
                         Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
                     {
                         Self::adjust_high_entities(plugin_state, offset);
                     }
                 }
+                plugin_state.move_entity(player_index, new_coordinate);
             }
         }
         self.render_high_entities(plugin_state, viewport, buffer);
@@ -671,15 +677,6 @@ impl ApplicationPlugin {
     /// The world position drawn at the center of the screen.
     fn view_center(plugin_state: &PluginGameState) -> &WorldCoordinate {
         plugin_state.camera_position()
-    }
-
-    fn update_entity(
-        entity: &mut Entity,
-        new_coordinate: &WorldCoordinate,
-        new_velocity: Vector2d<Velocity>,
-    ) {
-        *entity.coordinate_mut() = new_coordinate.clone();
-        *entity.velocity_mut() = new_velocity;
     }
 
     fn render_player(
