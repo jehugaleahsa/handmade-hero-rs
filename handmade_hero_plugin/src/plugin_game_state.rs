@@ -316,7 +316,7 @@ impl PluginGameState {
         }
     }
 
-    pub fn move_entity(&mut self, entity_index: LowEntityIndex, old_coordinate: WorldCoordinate) {
+    pub fn move_entity(&mut self, entity_index: LowEntityIndex, old_coordinate: &WorldCoordinate) {
         let Some(entity) = self.entities.get(entity_index.0) else {
             return;
         };

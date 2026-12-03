@@ -452,7 +452,7 @@ impl ApplicationPlugin {
                             Self::adjust_high_entities(plugin_state, offset);
                         }
                     }
-                    plugin_state.move_entity(player_index, old_coordinate);
+                    plugin_state.move_entity(player_index, &old_coordinate);
                     primary_rendered = provided;
                 }
             }
@@ -480,7 +480,7 @@ impl ApplicationPlugin {
                         Self::adjust_high_entities(plugin_state, offset);
                     }
                 }
-                plugin_state.move_entity(player_index, old_coordinate);
+                plugin_state.move_entity(player_index, &old_coordinate);
             }
         }
         self.render_high_entities(plugin_state, viewport, buffer);
@@ -743,16 +743,11 @@ impl ApplicationPlugin {
                 *high_entity.position_mut() += offset;
             }
 
-            if let Some(high_entity) = plugin_state.high_entity(high_entity_index) {
-                let position = *high_entity.position();
-                let [x, y] = position.values();
-                let point = Point2d::from_x_y(x, y);
-                if curtain.contains_point(point) {
-                    index += 1;
-                } else {
-                    // The entity's coordinate needs no update here - it's already current.
-                    plugin_state.remove_high_entity(high_entity_index);
-                }
+            if Self::is_high_entity_in_curtiain(plugin_state, high_entity_index, &center, curtain) {
+                index += 1;
+            } else {
+                // The entity's coordinate needs no update here - it's already current.
+                plugin_state.remove_high_entity(high_entity_index);
             }
         }
 
@@ -764,6 +759,27 @@ impl ApplicationPlugin {
                 plugin_state.make_high_entities(&center, chunk_key, max_width, max_height);
             }
         }
+    }
+
+    fn is_high_entity_in_curtiain(
+        plugin_state: &PluginGameState,
+        high_entity_index: HighEntityIndex,
+        center: &WorldCoordinate,
+        curtain: Rectangle<Length>,
+    ) -> bool {
+        let Some(high_entity) = plugin_state.high_entity(high_entity_index) else {
+            return false;
+        };
+        let Some(entity) = plugin_state.entity(high_entity.index()) else {
+            return false;
+        };
+        if entity.coordinate().chunk_key().z() != center.chunk_key().z() {
+            return false;
+        }
+        let position = *high_entity.position();
+        let [x, y] = position.values();
+        let point = Point2d::from_x_y(x, y);
+        curtain.contains_point(point)
     }
 
     fn render_rectangle(
