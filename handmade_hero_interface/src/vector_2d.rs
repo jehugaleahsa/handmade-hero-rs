@@ -6,6 +6,8 @@ use uom::{
     si::{Dimension, Quantity, Units},
 };
 
+use crate::point_2d::Point2d;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Vector2d<T> {
     values: [T; 2],
@@ -345,6 +347,17 @@ impl From<Vector2d<u8>> for Vector2d<f32> {
     #[inline]
     fn from(value: Vector2d<u8>) -> Self {
         Self::from_x_y(f32::from(value.x()), f32::from(value.y()))
+    }
+}
+
+impl<T> From<Point2d<T>> for Vector2d<T>
+where
+    T: Copy,
+{
+    #[inline]
+    fn from(value: Point2d<T>) -> Self {
+        let (x, y) = value.to_tuple();
+        Self::from_x_y(x, y)
     }
 }
 

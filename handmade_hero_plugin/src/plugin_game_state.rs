@@ -70,12 +70,6 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    pub fn entity_count(&self) -> usize {
-        self.entities.len()
-    }
-
-    #[inline]
-    #[must_use]
     pub fn high_entity(&self, index: HighEntityIndex) -> Option<&HighEntity> {
         self.high_entities.get(index.0)
     }
@@ -245,18 +239,22 @@ impl PluginGameState {
         Some(player)
     }
 
+    pub fn add_entity(&mut self, entity: Entity) -> LowEntityIndex {
+        let index = LowEntityIndex(self.entities.len());
+        let chunk_key = entity.coordinate().chunk_key();
+        self.entities.push(entity);
+        let (chunk, _) = self.world.get_or_add_chunk(chunk_key);
+        chunk.add_entity_index(index);
+        index
+    }
+
     /// Adds an entity, makes it high, and returns its entity index.
-    #[inline]
     pub fn add_entity_as_high(
         &mut self,
         entity: Entity,
         center: &WorldCoordinate,
     ) -> LowEntityIndex {
-        let index = LowEntityIndex(self.entities.len());
-        let chunk_key = entity.coordinate().chunk_key();
-        self.entities.push(entity);
-        let (chunk, _) = self.world.get_or_add_chunk(chunk_key);
-        chunk.add_entity(index);
+        let index = self.add_entity(entity);
         self.make_high_entity_relative_to(index, center);
         index
     }
@@ -271,7 +269,37 @@ impl PluginGameState {
         self.make_high_entity(entity_index, position)
     }
 
-    pub fn make_high_entity(
+    pub fn make_high_entities(
+        &mut self,
+        center: &WorldCoordinate,
+        chunk_key: ChunkKey,
+        max_width: Length,
+        max_height: Length,
+    ) {
+        let Some(chunk) = self.world.get_chunk(chunk_key) else {
+            return;
+        };
+        for entity_index in chunk.entity_indexes() {
+            let Some(entity) = self.entities.get(entity_index.0) else {
+                continue;
+            };
+            let distance = center.distance_to(entity.coordinate());
+            if distance.x().abs() > max_width || distance.y().abs() > max_height {
+                continue;
+            }
+            match self.high_entity_lookup.entry(entity_index) {
+                Entry::Vacant(entry) => {
+                    let high_entity = HighEntity::new(entity_index, distance);
+                    let high_entity_index = HighEntityIndex(self.high_entities.len());
+                    self.high_entities.push(high_entity);
+                    entry.insert(high_entity_index);
+                }
+                Entry::Occupied(_) => {}
+            }
+        }
+    }
+
+    fn make_high_entity(
         &mut self,
         entity_index: LowEntityIndex,
         position: Vector2d<Length>,
@@ -288,23 +316,20 @@ impl PluginGameState {
         }
     }
 
-    pub fn move_entity(&mut self, entity_index: LowEntityIndex, new_coordinate: WorldCoordinate) {
+    pub fn move_entity(&mut self, entity_index: LowEntityIndex, old_coordinate: WorldCoordinate) {
         let Some(entity) = self.entities.get(entity_index.0) else {
             return;
         };
-        let old_chunk_key = entity.coordinate().chunk_key();
-        let new_chunk_key = new_coordinate.chunk_key();
+        let old_chunk_key = old_coordinate.chunk_key();
+        let new_chunk_key = entity.coordinate().chunk_key();
         if old_chunk_key == new_chunk_key {
             return;
         }
         if let Some(old_chunk) = self.world.get_chunk_mut(old_chunk_key) {
-            old_chunk.remove_entity(entity_index);
-        }
-        if let Some(entity) = self.entities.get_mut(entity_index.0) {
-            *entity.coordinate_mut() = new_coordinate;
+            old_chunk.remove_entity_index(entity_index);
         }
         let (chunk, _) = self.world.get_or_add_chunk(new_chunk_key);
-        chunk.add_entity(entity_index);
+        chunk.add_entity_index(entity_index);
     }
 
     #[inline]

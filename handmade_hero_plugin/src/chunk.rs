@@ -31,11 +31,16 @@ impl Chunk {
     }
 
     #[inline]
-    pub fn add_entity(&mut self, entity_index: LowEntityIndex) {
+    pub fn entity_indexes(&self) -> impl Iterator<Item = LowEntityIndex> {
+        self.low_entity_indexes.iter().copied()
+    }
+
+    #[inline]
+    pub fn add_entity_index(&mut self, entity_index: LowEntityIndex) {
         self.low_entity_indexes.push(entity_index);
     }
 
-    pub fn remove_entity(&mut self, entity_index: LowEntityIndex) {
+    pub fn remove_entity_index(&mut self, entity_index: LowEntityIndex) {
         let position = self
             .low_entity_indexes
             .iter()

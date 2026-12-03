@@ -430,6 +430,7 @@ impl ApplicationPlugin {
                 let index = index + 1; // 0 is reserved for the keyboard!
                 Self::update_zoom(game_state, plugin_state, controller);
                 if let Some(player) = plugin_state.player_by_controller_index(index) {
+                    let old_coordinate = player.entity().coordinate().clone();
                     let (new_coordinate, new_position, new_velocity, provided) =
                         Self::find_player_motion(game_state, plugin_state, controller, &player);
                     // Render non-primary players immediately. Only render the primary
@@ -442,8 +443,8 @@ impl ApplicationPlugin {
                     if (is_not_primary || provided)
                         && let Some(mut player) = plugin_state.player_by_controller_index_mut(index)
                     {
-                        let old_coordinate = player.entity().coordinate().clone();
                         *player.high_entity().position_mut() = new_position;
+                        *player.entity().coordinate_mut() = new_coordinate.clone();
                         *player.entity().velocity_mut() = new_velocity;
                         if let Some(offset) =
                             Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
@@ -451,7 +452,7 @@ impl ApplicationPlugin {
                             Self::adjust_high_entities(plugin_state, offset);
                         }
                     }
-                    plugin_state.move_entity(player_index, new_coordinate);
+                    plugin_state.move_entity(player_index, old_coordinate);
                     primary_rendered = provided;
                 }
             }
@@ -463,14 +464,15 @@ impl ApplicationPlugin {
             if let Some(player) =
                 plugin_state.player_by_controller_index(PluginGameState::KEYBOARD_INDEX)
             {
+                let old_coordinate = player.entity().coordinate().clone();
                 let (new_coordinate, new_position, new_velocity, _) =
                     Self::find_player_motion(game_state, plugin_state, keyboard, &player);
                 let player_index = player.entity_index();
                 if let Some(mut player) =
                     plugin_state.player_by_controller_index_mut(PluginGameState::KEYBOARD_INDEX)
                 {
-                    let old_coordinate = player.entity().coordinate().clone();
                     *player.high_entity().position_mut() = new_position;
+                    *player.entity().coordinate_mut() = new_coordinate.clone();
                     *player.entity().velocity_mut() = new_velocity;
                     if let Some(offset) =
                         Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
@@ -478,7 +480,7 @@ impl ApplicationPlugin {
                         Self::adjust_high_entities(plugin_state, offset);
                     }
                 }
-                plugin_state.move_entity(player_index, new_coordinate);
+                plugin_state.move_entity(player_index, old_coordinate);
             }
         }
         self.render_high_entities(plugin_state, viewport, buffer);
@@ -754,18 +756,12 @@ impl ApplicationPlugin {
             }
         }
 
-        // NOTE: This is going to be grow increasingly slow as more entities are created
-        for entity_index in 0..plugin_state.entity_count() {
-            let entity_index = LowEntityIndex(entity_index);
-            if plugin_state.find_high_entity_index(entity_index).is_some() {
-                continue; // Already a high entity
-            }
-
-            if let Some(entity) = plugin_state.entity(entity_index) {
-                let distance = center.distance_to(entity.coordinate());
-                if distance.x().abs() <= max_width && distance.y().abs() <= max_height {
-                    plugin_state.make_high_entity(entity_index, distance);
-                }
+        let min_chunk = center.shifted(Vector2d::from(curtain.bottom_left()));
+        let max_chunk = center.shifted(Vector2d::from(curtain.top_right()));
+        for chunk_y in min_chunk.chunk_key().y()..=max_chunk.chunk_key().y() {
+            for chunk_x in min_chunk.chunk_key().x()..=max_chunk.chunk_key().x() {
+                let chunk_key = ChunkKey::at_x_y_z(chunk_x, chunk_y, center.chunk_key().z());
+                plugin_state.make_high_entities(&center, chunk_key, max_width, max_height);
             }
         }
     }

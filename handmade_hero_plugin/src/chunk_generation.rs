@@ -237,9 +237,12 @@ pub fn is_entity_kind(
     coordinate: &WorldCoordinate,
     kind: EntityKind,
 ) -> bool {
-    plugin_state
-        .high_entities()
-        .filter_map(|e| plugin_state.entity(e.index()))
+    let Some(chunk) = plugin_state.world().get_chunk(coordinate.chunk_key()) else {
+        return false;
+    };
+    chunk
+        .entity_indexes()
+        .filter_map(|index| plugin_state.entity(index))
         .filter(|e| e.kind() == kind)
         .any(|e| e.coordinate().is_same_tile(coordinate))
 }
@@ -256,7 +259,11 @@ fn add_entity(
     let coordinate = coordinate.shifted_tiles(tile_x, tile_y);
     let entity = Entity::new(kind, coordinate, tile_size, tile_size);
     let center = plugin_state.camera_position().clone();
-    let entity_index = plugin_state.add_entity_as_high(entity, &center);
+    let entity_index = if key.z() == center.chunk_key().z() {
+        plugin_state.add_entity_as_high(entity, &center)
+    } else {
+        plugin_state.add_entity(entity)
+    };
     let collides = kind.collides();
     if collides && let Some(entity) = plugin_state.entity_mut(entity_index) {
         let half_tile_size = tile_size / 2.0;
