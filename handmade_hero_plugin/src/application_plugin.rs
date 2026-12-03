@@ -739,11 +739,10 @@ impl ApplicationPlugin {
         let mut index = 0;
         while index < plugin_state.high_entity_count() {
             let high_entity_index = HighEntityIndex(index);
-            if let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) {
-                *high_entity.position_mut() += offset;
-            }
-
             if Self::is_high_entity_in_curtiain(plugin_state, high_entity_index, &center, curtain) {
+                if let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) {
+                    *high_entity.position_mut() += offset;
+                }
                 index += 1;
             } else {
                 // The entity's coordinate needs no update here - it's already current.
