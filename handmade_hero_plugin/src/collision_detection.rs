@@ -268,6 +268,11 @@ mod tests {
         let key = ChunkKey::at_x_y_z(0, 0, 0);
         plugin_state.world_mut().get_or_add_chunk(key);
         chunk_generation::initialize_chunk(plugin_state, key);
+        let center = plugin_state.camera_position().clone();
+        let tile_size = plugin_state.world().tile_size();
+        let max_width = tile_size * f32::from(plugin_state.world().columns());
+        let max_height = tile_size * f32::from(plugin_state.world().rows());
+        plugin_state.make_high_entities(&center, key, max_width, max_height);
         add_player(plugin_state, offset)
     }
 

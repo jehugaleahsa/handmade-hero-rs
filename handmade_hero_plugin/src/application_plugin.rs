@@ -180,7 +180,9 @@ impl ApplicationPlugin {
 
         Self::detect_controllers(plugin_state, input_state, buffer);
 
-        Self::ensure_chunks(plugin_state, &viewport);
+        if Self::ensure_chunks(plugin_state, &viewport) {
+            Self::promote_entities_to_high(plugin_state);
+        }
 
         #[cfg(not(feature = "tile_render_debug"))]
         let _ = Self::render_floor(&viewport, buffer);
@@ -296,7 +298,7 @@ impl ApplicationPlugin {
         player
     }
 
-    fn ensure_chunks(plugin_state: &mut PluginGameState, viewport: &Viewport) {
+    fn ensure_chunks(plugin_state: &mut PluginGameState, viewport: &Viewport) -> bool {
         let center = Self::view_center(plugin_state).clone();
         let [width, height] = viewport.bounds().values();
         // We give ourselves an extra tile of margin on either side
@@ -309,19 +311,7 @@ impl ApplicationPlugin {
             bottom_left,
             top_right,
             chunk_generation::initialize_chunk,
-        );
-
-        // For now, let's just also create tiles on both floors
-        let chunk_z = center.chunk_key().z();
-        let z_delta = chunk_generation::find_delta_z(chunk_z);
-        let bottom_left = bottom_left.shifted(0, 0, z_delta);
-        let top_right = top_right.shifted(0, 0, z_delta);
-        Self::ensure_level_chunks(
-            plugin_state,
-            bottom_left,
-            top_right,
-            chunk_generation::initialize_chunk,
-        );
+        )
     }
 
     fn ensure_level_chunks(
@@ -329,8 +319,9 @@ impl ApplicationPlugin {
         min: ChunkKey,
         max: ChunkKey,
         initializer: impl Fn(&mut PluginGameState, ChunkKey),
-    ) {
+    ) -> bool {
         debug_assert_eq!(min.z(), max.z());
+        let mut generated = false;
         let z = min.z();
         for y in min.y()..=max.y() {
             for x in min.x()..=max.x() {
@@ -339,9 +330,11 @@ impl ApplicationPlugin {
                     && !chunk.initialized()
                 {
                     initializer(plugin_state, key);
+                    generated = true;
                 }
             }
         }
+        generated
     }
 
     fn floor_color() -> Color<u8> {
@@ -450,6 +443,7 @@ impl ApplicationPlugin {
                             Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
                         {
                             Self::adjust_high_entities(plugin_state, offset);
+                            Self::promote_entities_to_high(plugin_state);
                         }
                     }
                     plugin_state.move_entity(player_index, &old_coordinate);
@@ -478,6 +472,7 @@ impl ApplicationPlugin {
                         Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
                     {
                         Self::adjust_high_entities(plugin_state, offset);
+                        Self::promote_entities_to_high(plugin_state);
                     }
                 }
                 plugin_state.move_entity(player_index, &old_coordinate);
@@ -731,15 +726,17 @@ impl ApplicationPlugin {
 
     fn adjust_high_entities(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) {
         let center = Self::view_center(plugin_state).clone();
-        let tile_size = plugin_state.world().tile_size();
-        let max_height = tile_size * f32::from(plugin_state.world().rows()) * 1.5;
-        let max_width = tile_size * f32::from(plugin_state.world().columns()) * 1.5;
-        let curtain = Rectangle::new(-max_height, -max_width, max_height * 2.0, max_width * 2.0);
+        let curtain = Self::calculate_camera_curtain(plugin_state);
         // Update the camera-relative positions when entering a new chunk
         let mut index = 0;
         while index < plugin_state.high_entity_count() {
             let high_entity_index = HighEntityIndex(index);
-            if Self::is_high_entity_in_curtiain(plugin_state, high_entity_index, &center, curtain) {
+            if Self::is_high_entity_in_curtiain(
+                plugin_state,
+                high_entity_index,
+                curtain,
+                center.chunk_key().z(),
+            ) {
                 if let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) {
                     *high_entity.position_mut() += offset;
                 }
@@ -749,7 +746,34 @@ impl ApplicationPlugin {
                 plugin_state.remove_high_entity(high_entity_index);
             }
         }
+    }
 
+    fn is_high_entity_in_curtiain(
+        plugin_state: &PluginGameState,
+        high_entity_index: HighEntityIndex,
+        curtain: Rectangle<Length>,
+        z: i16,
+    ) -> bool {
+        let Some(high_entity) = plugin_state.high_entity(high_entity_index) else {
+            return false;
+        };
+        let Some(entity) = plugin_state.entity(high_entity.index()) else {
+            return false;
+        };
+        if entity.coordinate().chunk_key().z() != z {
+            return false;
+        }
+        let position = *high_entity.position();
+        let [x, y] = position.values();
+        let point = Point2d::from_x_y(x, y);
+        curtain.contains_point(point)
+    }
+
+    fn promote_entities_to_high(plugin_state: &mut PluginGameState) {
+        let center = Self::view_center(plugin_state).clone();
+        let curtain = Self::calculate_camera_curtain(plugin_state);
+        let max_width = curtain.width() / 2.0;
+        let max_height = curtain.height() / 2.0;
         let min_chunk = center.shifted(Vector2d::from(curtain.bottom_left()));
         let max_chunk = center.shifted(Vector2d::from(curtain.top_right()));
         for chunk_y in min_chunk.chunk_key().y()..=max_chunk.chunk_key().y() {
@@ -760,25 +784,11 @@ impl ApplicationPlugin {
         }
     }
 
-    fn is_high_entity_in_curtiain(
-        plugin_state: &PluginGameState,
-        high_entity_index: HighEntityIndex,
-        center: &WorldCoordinate,
-        curtain: Rectangle<Length>,
-    ) -> bool {
-        let Some(high_entity) = plugin_state.high_entity(high_entity_index) else {
-            return false;
-        };
-        let Some(entity) = plugin_state.entity(high_entity.index()) else {
-            return false;
-        };
-        if entity.coordinate().chunk_key().z() != center.chunk_key().z() {
-            return false;
-        }
-        let position = *high_entity.position();
-        let [x, y] = position.values();
-        let point = Point2d::from_x_y(x, y);
-        curtain.contains_point(point)
+    fn calculate_camera_curtain(plugin_state: &PluginGameState) -> Rectangle<Length> {
+        let tile_size = plugin_state.world().tile_size();
+        let max_height = tile_size * f32::from(plugin_state.world().rows()) * 1.5;
+        let max_width = tile_size * f32::from(plugin_state.world().columns()) * 1.5;
+        Rectangle::new(-max_height, -max_width, max_height * 2.0, max_width * 2.0)
     }
 
     fn render_rectangle(
