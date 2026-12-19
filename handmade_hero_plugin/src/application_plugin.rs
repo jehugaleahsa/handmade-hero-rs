@@ -1,13 +1,12 @@
+use crate::chunk_generation;
 use crate::chunk_key::ChunkKey;
 use crate::collision_deltas::CollisionDeltas;
 use crate::entity::{Entity, EntityKind, LowEntityIndex};
 use crate::high_entity::{HighEntity, HighEntityIndex};
 use crate::image::Image;
-use crate::player::Player;
 use crate::viewport::Viewport;
 use crate::world::World;
 use crate::world_coordinate::WorldCoordinate;
-use crate::{chunk_generation, collision_detection};
 use handmade_hero_interface::application::Application;
 use handmade_hero_interface::application_error::{ApplicationError, Result};
 use handmade_hero_interface::audio_context::AudioContext;
@@ -29,19 +28,16 @@ use handmade_hero_interface::point_2d::Point2d;
 use handmade_hero_interface::rectangle::Rectangle;
 #[allow(unused)]
 use handmade_hero_interface::stereo_sample::StereoSample;
-use handmade_hero_interface::units::si::acceleration::Acceleration;
 #[allow(unused)]
 use handmade_hero_interface::units::si::frequency::Frequency;
 use handmade_hero_interface::units::si::length::Length;
 use handmade_hero_interface::units::si::time::Time;
-use handmade_hero_interface::units::si::velocity::Velocity;
 use handmade_hero_interface::update_render_context::UpdateRenderContext;
 use handmade_hero_interface::vector_2d::Vector2d;
 use image::ImageReader;
 use std::f32;
 use std::io::Cursor;
 use uom::num::Zero;
-use uom::si::acceleration::meter_per_second_squared;
 use uom::si::frequency::hertz;
 #[cfg(feature = "audio_debug")]
 use uom::si::ratio::ratio;
@@ -417,68 +413,93 @@ impl ApplicationPlugin {
         viewport: &Viewport,
         buffer: &mut BackBuffer,
     ) {
-        let mut primary_rendered = false;
+        let mut primary_handled = false;
         for (index, controller) in input_state.controllers().enumerate() {
             if controller.enabled() {
                 let index = index + 1; // 0 is reserved for the keyboard!
-                Self::update_zoom(game_state, plugin_state, controller);
-                if let Some(player) = plugin_state.player_by_controller_index(index) {
-                    let old_coordinate = player.entity().coordinate().clone();
-                    let (new_coordinate, new_position, new_velocity, provided) =
-                        Self::find_player_motion(game_state, plugin_state, controller, &player);
-                    // Render non-primary players immediately. Only render the primary
-                    // player if input was provided. Otherwise, fallback to the keyboard.
-                    // This prevents double movement for the primary player.
-                    let player_index = player.entity_index();
-                    let is_not_primary = plugin_state
-                        .primary_controller_index()
-                        .is_none_or(|pi| pi != index);
-                    if (is_not_primary || provided)
-                        && let Some(mut player) = plugin_state.player_by_controller_index_mut(index)
-                    {
-                        *player.high_entity().position_mut() = new_position;
-                        *player.entity().coordinate_mut() = new_coordinate.clone();
-                        *player.entity().velocity_mut() = new_velocity;
-                        if let Some(offset) =
-                            Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
-                        {
-                            Self::adjust_high_entities(plugin_state, offset);
-                            Self::promote_entities_to_high(plugin_state);
-                        }
-                    }
-                    plugin_state.move_entity(player_index, &old_coordinate);
-                    primary_rendered = provided;
-                }
+                let handled = Self::update_player(game_state, plugin_state, controller, index);
+                primary_handled |= handled;
             }
         }
 
-        if !primary_rendered {
+        if !primary_handled {
             let keyboard = input_state.keyboard().as_controller();
-            Self::update_zoom(game_state, plugin_state, keyboard);
-            if let Some(player) =
-                plugin_state.player_by_controller_index(PluginGameState::KEYBOARD_INDEX)
-            {
-                let old_coordinate = player.entity().coordinate().clone();
-                let (new_coordinate, new_position, new_velocity, _) =
-                    Self::find_player_motion(game_state, plugin_state, keyboard, &player);
-                let player_index = player.entity_index();
-                if let Some(mut player) =
-                    plugin_state.player_by_controller_index_mut(PluginGameState::KEYBOARD_INDEX)
-                {
-                    *player.high_entity().position_mut() = new_position;
-                    *player.entity().coordinate_mut() = new_coordinate.clone();
-                    *player.entity().velocity_mut() = new_velocity;
-                    if let Some(offset) =
-                        Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
-                    {
-                        Self::adjust_high_entities(plugin_state, offset);
-                        Self::promote_entities_to_high(plugin_state);
-                    }
-                }
-                plugin_state.move_entity(player_index, &old_coordinate);
-            }
+            let _ = Self::update_player(
+                game_state,
+                plugin_state,
+                keyboard,
+                PluginGameState::KEYBOARD_INDEX,
+            );
         }
         self.render_high_entities(plugin_state, viewport, buffer);
+    }
+
+    fn update_player(
+        game_state: &GameState,
+        plugin_state: &mut PluginGameState,
+        controller: &ControllerState,
+        index: usize,
+    ) -> bool {
+        Self::update_zoom(game_state, plugin_state, controller);
+        let Some(player) = plugin_state.player_by_controller_index(index) else {
+            return false;
+        };
+        let (throttle, provided) = crate::movement::calculate_throttle(controller);
+        let (new_position, new_velocity) = crate::movement::find_entity_motion(
+            plugin_state,
+            throttle,
+            game_state.frame_duration(),
+            player.entity(),
+            player.high_entity(),
+        );
+        let old_coordinate = player.entity().coordinate().clone();
+        // Render non-primary players immediately. Only render the primary
+        // player if input was provided. Otherwise, fallback to the keyboard.
+        // This prevents double movement for the primary player.
+        let player_index = player.entity_index();
+        let is_primary = plugin_state
+            .primary_controller_index()
+            .is_some_and(|pi| pi == index);
+        let keyboard = controller.keyboard();
+        let mut primary_handled = false;
+        if keyboard || !is_primary || provided {
+            let new_coordinate =
+                Self::calculate_new_world_coordinate(plugin_state, &old_coordinate, new_position);
+            if let Some(mut player) = plugin_state.player_by_controller_index_mut(index) {
+                *player.high_entity().position_mut() = new_position;
+                *player.entity().coordinate_mut() = new_coordinate.clone();
+                *player.entity().velocity_mut() = new_velocity;
+                if let Some(offset) =
+                    Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
+                {
+                    Self::adjust_high_entities(plugin_state, offset);
+                    Self::promote_entities_to_high(plugin_state);
+                }
+            }
+            primary_handled = keyboard || is_primary;
+        }
+        plugin_state.move_entity_to_new_chunk(player_index, &old_coordinate);
+        primary_handled
+    }
+
+    fn calculate_new_world_coordinate(
+        plugin_state: &PluginGameState,
+        old_coordinate: &WorldCoordinate,
+        new_position: Vector2d<Length>,
+    ) -> WorldCoordinate {
+        let center = plugin_state.camera_position();
+        let mut new_coordinate = center.shifted(new_position);
+        if !old_coordinate.is_same_tile(&new_coordinate)
+            && chunk_generation::is_entity_kind(plugin_state, &new_coordinate, EntityKind::Stairs)
+        {
+            let player_z = old_coordinate.chunk_key().z();
+            if player_z == 0 {
+                new_coordinate = new_coordinate.elevated(1);
+            } else if player_z == 1 {
+                new_coordinate = new_coordinate.elevated(-1);
+            }
+        }
+        new_coordinate
     }
 
     fn render_high_entities(
@@ -575,100 +596,6 @@ impl ApplicationPlugin {
         let seconds = game_state.frame_duration().get::<second>();
         let zoom = previous_zoom * (DOUBLINGS_PER_SECOND * tilt * seconds).exp2();
         zoom.clamp(MIN_ZOOM, MAX_ZOOM)
-    }
-
-    fn find_player_motion(
-        game_state: &GameState,
-        plugin_state: &PluginGameState,
-        controller: &ControllerState,
-        player: &Player<'_>,
-    ) -> (WorldCoordinate, Vector2d<Length>, Vector2d<Velocity>, bool) {
-        let entity = player.entity();
-        let (position_delta, velocity_delta, provided) =
-            Self::calculate_deltas(game_state, entity, controller);
-
-        let high_entity = player.high_entity();
-        let old_coordinate = entity.coordinate();
-        let collision_result = collision_detection::collide_and_slide(
-            plugin_state,
-            high_entity,
-            entity,
-            position_delta,
-            velocity_delta,
-        );
-        let new_position = collision_result.new_position();
-        let center = Self::view_center(plugin_state);
-        let mut new_coordinate = center.shifted(new_position);
-        if !old_coordinate.is_same_tile(&new_coordinate)
-            && chunk_generation::is_entity_kind(plugin_state, &new_coordinate, EntityKind::Stairs)
-        {
-            let player_z = old_coordinate.chunk_key().z();
-            if player_z == 0 {
-                new_coordinate = new_coordinate.elevated(1);
-            } else if player_z == 1 {
-                new_coordinate = new_coordinate.elevated(-1);
-            }
-        }
-        let new_velocity = collision_result.new_velocity();
-        (new_coordinate, new_position, new_velocity, provided)
-    }
-
-    fn calculate_deltas(
-        game_state: &GameState,
-        player: &Entity,
-        controller: &ControllerState,
-    ) -> (Vector2d<Length>, Vector2d<Velocity>, bool) {
-        let (throttle, provided) = Self::calculate_throttle(controller);
-        let max_acceleration = Acceleration::new::<meter_per_second_squared>(50.0);
-        let acceleration = throttle * max_acceleration;
-        let velocity = player.velocity(); // m/s
-        let drag = 1.0 / Time::new::<second>(0.125); // hz (or 1/s)
-        let drag_coefficient = drag * velocity; // m/s^2
-        let acceleration = acceleration - drag_coefficient;
-        let elapsed = game_state.frame_duration(); // s
-        let position_delta = (0.5 * acceleration * elapsed * elapsed) + velocity * elapsed; // m/s^2 * s^2 + m/s * s = m
-        let velocity_delta = acceleration * elapsed; // m/s^2 * s = m/s
-        (position_delta, velocity_delta, provided)
-    }
-
-    fn calculate_throttle(controller: &ControllerState) -> (Vector2d<f32>, bool) {
-        let mut throttle = Self::calculate_input_deltas(controller);
-        let provided = throttle != Vector2d::default();
-        let throttle_squared = throttle.length_squared();
-        if throttle_squared > 1.0 {
-            throttle /= throttle_squared.sqrt();
-        }
-        (throttle, provided)
-    }
-
-    fn calculate_input_deltas(controller: &ControllerState) -> Vector2d<f32> {
-        let delta_x = Self::calculate_controller_delta_x(controller);
-        let delta_y = Self::calculate_controller_delta_y(controller);
-        Vector2d::from_x_y(delta_x, delta_y)
-    }
-
-    #[inline]
-    #[must_use]
-    fn calculate_controller_delta_x(controller: &ControllerState) -> f32 {
-        if controller.left().ended_down() {
-            -1.0
-        } else if controller.right().ended_down() {
-            1.0
-        } else {
-            controller.left_joystick().x_ratio()
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    fn calculate_controller_delta_y(controller: &ControllerState) -> f32 {
-        if controller.up().ended_down() {
-            1.0
-        } else if controller.down().ended_down() {
-            -1.0
-        } else {
-            controller.left_joystick().y_ratio()
-        }
     }
 
     /// The world position drawn at the center of the screen.
