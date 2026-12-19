@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 
 use crate::entity::{StorageEntity, StorageEntityIndex};
 use crate::high_entity::HighEntityIndex;
-use crate::player::{Player, PlayerMut};
 use crate::plugin_audio_state::PluginAudioState;
 use crate::world::World;
 use crate::world_coordinate::WorldCoordinate;
@@ -197,51 +196,6 @@ impl PluginGameState {
         self.controller_player_indexes[controller_index] = Some(entity_index);
     }
 
-    pub fn player_by_controller_index(&self, controller_index: usize) -> Option<Player<'_>> {
-        let entity_index = self.player_index_by_controller_index(controller_index)?;
-        let high_index = self.find_high_entity_index(entity_index)?;
-        let high_entity = self.high_entity(high_index)?;
-        let entity = self.entity(entity_index)?;
-        let primary = self
-            .primary_controller_index
-            .is_some_and(|ix| ix == controller_index);
-        let enabled = !self.is_player_disabled(entity_index);
-        let player = Player::new(
-            entity_index,
-            entity,
-            high_index,
-            high_entity,
-            controller_index,
-            primary,
-            enabled,
-        );
-        Some(player)
-    }
-
-    pub fn player_by_controller_index_mut(
-        &mut self,
-        controller_index: usize,
-    ) -> Option<PlayerMut<'_>> {
-        let entity_index = self.player_index_by_controller_index(controller_index)?;
-        let high_index = self.find_high_entity_index(entity_index)?;
-        let high_entity = self.high_entities.get_mut(high_index.0)?;
-        let entity = self.entities.get_mut(entity_index.0)?;
-        let primary = self
-            .primary_controller_index
-            .is_some_and(|ix| ix == controller_index);
-        let enabled = !self.player_disabled.contains(&entity_index);
-        let player = PlayerMut::new(
-            entity_index,
-            entity,
-            high_index,
-            high_entity,
-            controller_index,
-            primary,
-            enabled,
-        );
-        Some(player)
-    }
-
     pub fn add_entity(&mut self, entity: StorageEntity) -> StorageEntityIndex {
         let index = StorageEntityIndex(self.entities.len());
         let chunk_key = entity.coordinate().chunk_key();
@@ -422,9 +376,10 @@ mod tests {
         let wall_slot = plugin_state.find_high_entity_index(wall).unwrap();
         plugin_state.remove_high_entity(wall_slot);
 
-        let player = plugin_state
-            .player_by_controller_index(PluginGameState::KEYBOARD_INDEX)
+        let player_index = plugin_state
+            .player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)
             .unwrap();
-        assert_eq!(player.entity().kind(), EntityKind::Player);
+        let player = plugin_state.entity(player_index).unwrap();
+        assert_eq!(player.kind(), EntityKind::Player);
     }
 }

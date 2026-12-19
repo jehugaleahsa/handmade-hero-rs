@@ -444,7 +444,16 @@ impl ApplicationPlugin {
         index: usize,
     ) -> bool {
         Self::update_zoom(game_state, plugin_state, controller);
-        let Some(player) = plugin_state.player_by_controller_index(index) else {
+        let Some(player_index) = plugin_state.player_index_by_controller_index(index) else {
+            return false;
+        };
+        let Some(entity) = plugin_state.entity(player_index) else {
+            return false;
+        };
+        let Some(high_entity_index) = plugin_state.find_high_entity_index(player_index) else {
+            return false;
+        };
+        let Some(high_entity) = plugin_state.high_entity(high_entity_index) else {
             return false;
         };
         let (throttle, provided) = crate::movement::calculate_throttle(controller);
@@ -452,13 +461,12 @@ impl ApplicationPlugin {
             plugin_state,
             throttle,
             game_state.frame_duration(),
-            player.entity(),
-            player.high_entity(),
+            entity,
+            high_entity,
         );
         // Render non-primary players immediately. Only render the primary
         // player if input was provided. Otherwise, fallback to the keyboard.
         // This prevents double movement for the primary player.
-        let player_index = player.entity_index();
         let is_primary = plugin_state
             .primary_controller_index()
             .is_some_and(|pi| pi == index);
@@ -467,15 +475,18 @@ impl ApplicationPlugin {
         if !update {
             return false;
         }
-        let old_coordinate = player.entity().coordinate().clone();
+        let old_coordinate = entity.coordinate().clone();
         let new_coordinate =
             Self::calculate_new_world_coordinate(plugin_state, &old_coordinate, new_position);
-        let Some(mut player) = plugin_state.player_by_controller_index_mut(index) else {
+        let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) else {
             return false;
         };
-        *player.high_entity().position_mut() = new_position;
-        *player.entity().coordinate_mut() = new_coordinate.clone();
-        *player.entity().velocity_mut() = new_velocity;
+        *high_entity.position_mut() = new_position;
+        let Some(entity) = plugin_state.entity_mut(player_index) else {
+            return false;
+        };
+        *entity.coordinate_mut() = new_coordinate.clone();
+        *entity.velocity_mut() = new_velocity;
         plugin_state.move_entity_to_new_chunk(player_index, &old_coordinate);
         if let Some(offset) = Self::update_camera(plugin_state, &old_coordinate, &new_coordinate) {
             Self::adjust_high_entities(plugin_state, offset);

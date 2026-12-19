@@ -9,7 +9,6 @@ mod entity;
 mod high_entity;
 mod image;
 mod movement;
-mod player;
 mod plugin_audio_state;
 mod plugin_game_state;
 mod viewport;
