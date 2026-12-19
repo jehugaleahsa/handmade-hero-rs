@@ -3,7 +3,7 @@ use rand::prelude::*;
 use crate::{
     chunk_key::ChunkKey,
     collision_deltas::CollisionDeltas,
-    entity::{Entity, EntityKind},
+    entity::{EntityKind, StorageEntity},
     plugin_game_state::PluginGameState,
     world_coordinate::WorldCoordinate,
 };
@@ -257,7 +257,7 @@ fn add_entity(
     let tile_size = plugin_state.world().tile_size();
     let coordinate = WorldCoordinate::new(plugin_state.world(), key);
     let coordinate = coordinate.shifted_tiles(tile_x, tile_y);
-    let entity = Entity::new(kind, coordinate, tile_size, tile_size);
+    let entity = StorageEntity::new(kind, coordinate, tile_size, tile_size);
     let entity_index = plugin_state.add_entity(entity);
     let collides = kind.collides();
     if collides && let Some(entity) = plugin_state.entity_mut(entity_index) {

@@ -1,7 +1,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use crate::entity::{Entity, LowEntityIndex};
+use crate::entity::{StorageEntity, StorageEntityIndex};
 use crate::high_entity::HighEntityIndex;
 use crate::player::{Player, PlayerMut};
 use crate::plugin_audio_state::PluginAudioState;
@@ -15,15 +15,15 @@ use uom::si::length::meter;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PluginGameState {
-    entities: Vec<Entity>,
+    entities: Vec<StorageEntity>,
     high_entities: Vec<HighEntity>,
-    high_entity_lookup: HashMap<LowEntityIndex, HighEntityIndex>,
+    high_entity_lookup: HashMap<StorageEntityIndex, HighEntityIndex>,
     world: World,
     camera_position: WorldCoordinate,
     audio: PluginAudioState,
     primary_controller_index: Option<usize>,
-    player_disabled: HashSet<LowEntityIndex>,
-    controller_player_indexes: Vec<Option<LowEntityIndex>>,
+    player_disabled: HashSet<StorageEntityIndex>,
+    controller_player_indexes: Vec<Option<StorageEntityIndex>>,
     zoom: f32,
 }
 
@@ -52,19 +52,19 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    pub fn entity(&self, index: LowEntityIndex) -> Option<&Entity> {
+    pub fn entity(&self, index: StorageEntityIndex) -> Option<&StorageEntity> {
         self.entities.get(index.0)
     }
 
     #[inline]
     #[must_use]
     #[allow(dead_code)]
-    pub fn entity_mut(&mut self, index: LowEntityIndex) -> Option<&mut Entity> {
+    pub fn entity_mut(&mut self, index: StorageEntityIndex) -> Option<&mut StorageEntity> {
         self.entities.get_mut(index.0)
     }
 
     #[inline]
-    pub fn entities(&self) -> impl Iterator<Item = &Entity> {
+    pub fn entities(&self) -> impl Iterator<Item = &StorageEntity> {
         self.entities.iter()
     }
 
@@ -105,7 +105,10 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    pub fn find_high_entity_index(&self, entity_index: LowEntityIndex) -> Option<HighEntityIndex> {
+    pub fn find_high_entity_index(
+        &self,
+        entity_index: StorageEntityIndex,
+    ) -> Option<HighEntityIndex> {
         self.high_entity_lookup.get(&entity_index).copied()
     }
 
@@ -165,7 +168,7 @@ impl PluginGameState {
 
     #[inline]
     #[cfg(feature = "tile_render_debug")]
-    pub fn players(&self) -> impl Iterator<Item = &Entity> {
+    pub fn players(&self) -> impl Iterator<Item = &StorageEntity> {
         self.controller_player_indexes
             .iter()
             .filter_map(|o| o.and_then(|i| self.entity(i)))
@@ -176,7 +179,7 @@ impl PluginGameState {
     pub fn player_index_by_controller_index(
         &self,
         controller_index: usize,
-    ) -> Option<LowEntityIndex> {
+    ) -> Option<StorageEntityIndex> {
         self.controller_player_indexes
             .get(controller_index)
             .and_then(|i| *i)
@@ -185,7 +188,7 @@ impl PluginGameState {
     pub fn map_controller_to_player_index(
         &mut self,
         controller_index: usize,
-        entity_index: LowEntityIndex,
+        entity_index: StorageEntityIndex,
     ) {
         if controller_index >= self.controller_player_indexes.len() {
             self.controller_player_indexes
@@ -239,8 +242,8 @@ impl PluginGameState {
         Some(player)
     }
 
-    pub fn add_entity(&mut self, entity: Entity) -> LowEntityIndex {
-        let index = LowEntityIndex(self.entities.len());
+    pub fn add_entity(&mut self, entity: StorageEntity) -> StorageEntityIndex {
+        let index = StorageEntityIndex(self.entities.len());
         let chunk_key = entity.coordinate().chunk_key();
         self.entities.push(entity);
         let (chunk, _) = self.world.get_or_add_chunk(chunk_key);
@@ -251,9 +254,9 @@ impl PluginGameState {
     /// Adds an entity, makes it high, and returns its entity index.
     pub fn add_entity_as_high(
         &mut self,
-        entity: Entity,
+        entity: StorageEntity,
         center: &WorldCoordinate,
-    ) -> LowEntityIndex {
+    ) -> StorageEntityIndex {
         let index = self.add_entity(entity);
         self.make_high_entity_relative_to(index, center);
         index
@@ -261,7 +264,7 @@ impl PluginGameState {
 
     fn make_high_entity_relative_to(
         &mut self,
-        entity_index: LowEntityIndex,
+        entity_index: StorageEntityIndex,
         center: &WorldCoordinate,
     ) -> HighEntityIndex {
         let entity = &self.entities[entity_index.0];
@@ -301,7 +304,7 @@ impl PluginGameState {
 
     fn make_high_entity(
         &mut self,
-        entity_index: LowEntityIndex,
+        entity_index: StorageEntityIndex,
         position: Vector2d<Length>,
     ) -> HighEntityIndex {
         match self.high_entity_lookup.entry(entity_index) {
@@ -318,7 +321,7 @@ impl PluginGameState {
 
     pub fn move_entity_to_new_chunk(
         &mut self,
-        entity_index: LowEntityIndex,
+        entity_index: StorageEntityIndex,
         old_coordinate: &WorldCoordinate,
     ) {
         let Some(entity) = self.entities.get(entity_index.0) else {
@@ -338,17 +341,17 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    pub fn is_player_disabled(&self, entity_index: LowEntityIndex) -> bool {
+    pub fn is_player_disabled(&self, entity_index: StorageEntityIndex) -> bool {
         self.player_disabled.contains(&entity_index)
     }
 
     #[inline]
-    pub fn enable_player(&mut self, entity_index: LowEntityIndex) {
+    pub fn enable_player(&mut self, entity_index: StorageEntityIndex) {
         self.player_disabled.remove(&entity_index);
     }
 
     #[inline]
-    pub fn disable_player(&mut self, entity_index: LowEntityIndex) {
+    pub fn disable_player(&mut self, entity_index: StorageEntityIndex) {
         self.player_disabled.insert(entity_index);
     }
 
@@ -368,17 +371,17 @@ impl PluginGameState {
 mod tests {
     use crate::{
         chunk_key::ChunkKey,
-        entity::{Entity, EntityKind, LowEntityIndex},
+        entity::{EntityKind, StorageEntity, StorageEntityIndex},
         plugin_game_state::PluginGameState,
         world_coordinate::WorldCoordinate,
     };
 
     /// Adds a wall as a high entity and returns its entity index.
-    fn add_wall(plugin_state: &mut PluginGameState) -> LowEntityIndex {
+    fn add_wall(plugin_state: &mut PluginGameState) -> StorageEntityIndex {
         let tile_size = plugin_state.world().tile_size();
         let key = ChunkKey::at_x_y_z(0, 0, 0);
         let coordinate = WorldCoordinate::new(plugin_state.world(), key);
-        let wall = Entity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
+        let wall = StorageEntity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
         let camera = plugin_state.camera_position().clone();
         plugin_state.add_entity_as_high(wall, &camera)
     }
@@ -411,7 +414,7 @@ mod tests {
 
         let tile_size = plugin_state.world().tile_size();
         let camera = plugin_state.camera_position().clone();
-        let player = Entity::new(EntityKind::Player, camera.clone(), tile_size, tile_size);
+        let player = StorageEntity::new(EntityKind::Player, camera.clone(), tile_size, tile_size);
         let player_index = plugin_state.add_entity_as_high(player, &camera);
         plugin_state.map_controller_to_player_index(PluginGameState::KEYBOARD_INDEX, player_index);
 

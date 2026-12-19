@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-use crate::entity::LowEntityIndex;
+use crate::entity::StorageEntityIndex;
 
 /// A region of the world that has been generated.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Chunk {
-    low_entity_indexes: Vec<LowEntityIndex>,
+    low_entity_indexes: Vec<StorageEntityIndex>,
     initialized: bool,
 }
 
@@ -31,16 +31,16 @@ impl Chunk {
     }
 
     #[inline]
-    pub fn entity_indexes(&self) -> impl Iterator<Item = LowEntityIndex> {
+    pub fn entity_indexes(&self) -> impl Iterator<Item = StorageEntityIndex> {
         self.low_entity_indexes.iter().copied()
     }
 
     #[inline]
-    pub fn add_entity_index(&mut self, entity_index: LowEntityIndex) {
+    pub fn add_entity_index(&mut self, entity_index: StorageEntityIndex) {
         self.low_entity_indexes.push(entity_index);
     }
 
-    pub fn remove_entity_index(&mut self, entity_index: LowEntityIndex) {
+    pub fn remove_entity_index(&mut self, entity_index: StorageEntityIndex) {
         let position = self
             .low_entity_indexes
             .iter()

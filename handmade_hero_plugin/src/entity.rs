@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 use crate::{collision_deltas::CollisionDeltas, world_coordinate::WorldCoordinate};
 
 #[derive(Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Clone, Copy)]
-pub struct LowEntityIndex(pub usize);
+pub struct StorageEntityIndex(pub usize);
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 pub enum EntityKind {
+    None,
     Player,
     Wall,
     Stairs,
@@ -22,13 +23,13 @@ impl EntityKind {
     pub fn collides(self) -> bool {
         match self {
             EntityKind::Player | EntityKind::Wall => true,
-            EntityKind::Stairs => false,
+            EntityKind::Stairs | EntityKind::None => false,
         }
     }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct Entity {
+pub struct StorageEntity {
     kind: EntityKind,
     coordinate: WorldCoordinate,
     velocity: Vector2d<Velocity>,
@@ -37,7 +38,7 @@ pub struct Entity {
     width: Length,
 }
 
-impl Entity {
+impl StorageEntity {
     #[inline]
     #[must_use]
     pub fn new(

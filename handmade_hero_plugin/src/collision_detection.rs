@@ -4,7 +4,7 @@ use handmade_hero_interface::{
 };
 
 use crate::{
-    collision_deltas::CollisionDeltas, entity::Entity, high_entity::HighEntity,
+    collision_deltas::CollisionDeltas, entity::StorageEntity, high_entity::HighEntity,
     plugin_game_state::PluginGameState,
 };
 use uom::{
@@ -43,7 +43,7 @@ impl CollisionResult {
 pub fn collide_and_slide(
     plugin_state: &PluginGameState,
     high_entity: &HighEntity,
-    entity: &Entity,
+    entity: &StorageEntity,
     distance: Vector2d<Length>,
     velocity_delta: Vector2d<Velocity>,
 ) -> CollisionResult {
@@ -83,7 +83,7 @@ pub fn collide_and_slide(
 /// Moves an entity `distance` from `start`, stopping just short of the first wall it touches.
 fn detect_collision(
     plugin_state: &PluginGameState,
-    moving_entity: &Entity,
+    moving_entity: &StorageEntity,
     moving_high_entity: &HighEntity,
     starting: Vector2d<Length>,
     distance: Vector2d<Length>,
@@ -246,7 +246,7 @@ mod tests {
         chunk_key::ChunkKey,
         collision_deltas::CollisionDeltas,
         collision_detection::{MAX_PENETRATION_METERS, collide_and_slide},
-        entity::{Entity, EntityKind, LowEntityIndex},
+        entity::{EntityKind, StorageEntity, StorageEntityIndex},
         plugin_game_state::PluginGameState,
     };
 
@@ -264,7 +264,7 @@ mod tests {
     fn add_player_to_room(
         plugin_state: &mut PluginGameState,
         offset: Vector2d<Length>,
-    ) -> LowEntityIndex {
+    ) -> StorageEntityIndex {
         let key = ChunkKey::at_x_y_z(0, 0, 0);
         plugin_state.world_mut().get_or_add_chunk(key);
         chunk_generation::initialize_chunk(plugin_state, key);
@@ -277,11 +277,14 @@ mod tests {
     }
 
     /// Puts a player `offset` from the camera. Returns the player's entity index.
-    fn add_player(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) -> LowEntityIndex {
+    fn add_player(
+        plugin_state: &mut PluginGameState,
+        offset: Vector2d<Length>,
+    ) -> StorageEntityIndex {
         let tile_size = plugin_state.world().tile_size();
         let camera = plugin_state.camera_position().clone();
         let coordinate = camera.shifted(offset);
-        let mut player = Entity::new(EntityKind::Player, coordinate, tile_size, tile_size);
+        let mut player = StorageEntity::new(EntityKind::Player, coordinate, tile_size, tile_size);
         let collision_deltas = CollisionDeltas {
             top: Length::new::<meter>(PLAYER_TOP_METERS),
             bottom: Length::new::<meter>(0.0),
@@ -307,7 +310,8 @@ mod tests {
         let mut entity_indexes = Vec::new();
         for (offset, floor) in [(first, 0), (second, second_floor)] {
             let coordinate = camera.shifted(offset).elevated(floor);
-            let mut player = Entity::new(EntityKind::Player, coordinate, tile_size, tile_size);
+            let mut player =
+                StorageEntity::new(EntityKind::Player, coordinate, tile_size, tile_size);
             let collision_deltas = CollisionDeltas {
                 top: Length::new::<meter>(PLAYER_TOP_METERS),
                 bottom: Length::new::<meter>(0.0),
@@ -432,7 +436,7 @@ mod tests {
         let half_tile_size = tile_size / 2.0;
         let camera = plugin_state.camera_position().clone();
         let coordinate = camera.shifted(offset);
-        let mut wall = Entity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
+        let mut wall = StorageEntity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
         let collision_deltas = CollisionDeltas {
             top: half_tile_size,
             bottom: -half_tile_size,

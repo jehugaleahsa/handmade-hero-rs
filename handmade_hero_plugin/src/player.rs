@@ -1,13 +1,13 @@
 use crate::{
-    entity::{Entity, LowEntityIndex},
+    entity::{StorageEntity, StorageEntityIndex},
     high_entity::{HighEntity, HighEntityIndex},
 };
 
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct Player<'a> {
-    entity_index: LowEntityIndex,
-    entity: &'a Entity,
+    entity_index: StorageEntityIndex,
+    entity: &'a StorageEntity,
     high_entity_index: HighEntityIndex,
     high_entity: &'a HighEntity,
     controller_index: usize,
@@ -19,8 +19,8 @@ impl<'a> Player<'a> {
     #[inline]
     #[must_use]
     pub fn new(
-        entity_index: LowEntityIndex,
-        entity: &'a Entity,
+        entity_index: StorageEntityIndex,
+        entity: &'a StorageEntity,
         high_entity_index: HighEntityIndex,
         high_entity: &'a HighEntity,
         controller_index: usize,
@@ -40,13 +40,13 @@ impl<'a> Player<'a> {
 
     #[inline]
     #[must_use]
-    pub fn entity_index(&self) -> LowEntityIndex {
+    pub fn entity_index(&self) -> StorageEntityIndex {
         self.entity_index
     }
 
     #[inline]
     #[must_use]
-    pub fn entity(&self) -> &Entity {
+    pub fn entity(&self) -> &StorageEntity {
         self.entity
     }
 
@@ -60,8 +60,8 @@ impl<'a> Player<'a> {
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct PlayerMut<'a> {
-    entity_index: LowEntityIndex,
-    entity: &'a mut Entity,
+    entity_index: StorageEntityIndex,
+    entity: &'a mut StorageEntity,
     high_entity_index: HighEntityIndex,
     high_entity: &'a mut HighEntity,
     controller_index: usize,
@@ -73,8 +73,8 @@ impl<'a> PlayerMut<'a> {
     #[inline]
     #[must_use]
     pub fn new(
-        entity_index: LowEntityIndex,
-        entity: &'a mut Entity,
+        entity_index: StorageEntityIndex,
+        entity: &'a mut StorageEntity,
         high_entity_index: HighEntityIndex,
         high_entity: &'a mut HighEntity,
         controller_index: usize,
@@ -95,13 +95,13 @@ impl<'a> PlayerMut<'a> {
     #[inline]
     #[must_use]
     #[allow(dead_code)]
-    pub fn entity_index(&self) -> LowEntityIndex {
+    pub fn entity_index(&self) -> StorageEntityIndex {
         self.entity_index
     }
 
     #[inline]
     #[must_use]
-    pub fn entity(&mut self) -> &mut Entity {
+    pub fn entity(&mut self) -> &mut StorageEntity {
         self.entity
     }
 

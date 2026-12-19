@@ -1,7 +1,7 @@
 use crate::chunk_generation;
 use crate::chunk_key::ChunkKey;
 use crate::collision_deltas::CollisionDeltas;
-use crate::entity::{Entity, EntityKind, LowEntityIndex};
+use crate::entity::{EntityKind, StorageEntity, StorageEntityIndex};
 use crate::high_entity::{HighEntity, HighEntityIndex};
 use crate::image::Image;
 use crate::viewport::Viewport;
@@ -261,13 +261,16 @@ impl ApplicationPlugin {
         controller.left_trigger_ratio() != 0.0 || controller.right_trigger_ratio() != 0.0
     }
 
-    fn add_player(plugin_state: &mut PluginGameState, back_buffer: &BackBuffer) -> LowEntityIndex {
+    fn add_player(
+        plugin_state: &mut PluginGameState,
+        back_buffer: &BackBuffer,
+    ) -> StorageEntityIndex {
         let player = Self::create_player(plugin_state, back_buffer);
         let center = Self::view_center(plugin_state).clone();
         plugin_state.add_entity_as_high(player, &center)
     }
 
-    fn create_player(plugin_state: &PluginGameState, back_buffer: &BackBuffer) -> Entity {
+    fn create_player(plugin_state: &PluginGameState, back_buffer: &BackBuffer) -> StorageEntity {
         let world = plugin_state.world();
         let position = Self::view_center(plugin_state).centered();
 
@@ -289,7 +292,7 @@ impl ApplicationPlugin {
             right,
         };
 
-        let mut player = Entity::new(EntityKind::Player, position, height, width);
+        let mut player = StorageEntity::new(EntityKind::Player, position, height, width);
         player.set_collision(deltas);
         player
     }
@@ -546,6 +549,7 @@ impl ApplicationPlugin {
                             color,
                         );
                     }
+                    EntityKind::None => unreachable!("Attempt to render a non-existant entity"),
                 }
             }
         }
@@ -1014,7 +1018,7 @@ mod tests {
     use crate::{
         application_plugin::ApplicationPlugin,
         chunk_key::ChunkKey,
-        entity::{Entity, EntityKind},
+        entity::{EntityKind, StorageEntity},
         plugin_game_state::PluginGameState,
         world_coordinate::WorldCoordinate,
     };
@@ -1026,7 +1030,7 @@ mod tests {
         let old_camera = plugin_state.camera_position().clone();
         // A wall one floor above the camera, three tiles to its right.
         let wall_coordinate = old_camera.shifted_tiles(3, 0).elevated(1);
-        let wall = Entity::new(
+        let wall = StorageEntity::new(
             EntityKind::Wall,
             wall_coordinate.clone(),
             tile_size,
