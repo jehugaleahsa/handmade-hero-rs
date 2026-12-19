@@ -452,7 +452,6 @@ impl ApplicationPlugin {
             player.entity(),
             player.high_entity(),
         );
-        let old_coordinate = player.entity().coordinate().clone();
         // Render non-primary players immediately. Only render the primary
         // player if input was provided. Otherwise, fallback to the keyboard.
         // This prevents double movement for the primary player.
@@ -461,25 +460,25 @@ impl ApplicationPlugin {
             .primary_controller_index()
             .is_some_and(|pi| pi == index);
         let keyboard = controller.keyboard();
-        let mut primary_handled = false;
-        if keyboard || !is_primary || provided {
-            let new_coordinate =
-                Self::calculate_new_world_coordinate(plugin_state, &old_coordinate, new_position);
-            if let Some(mut player) = plugin_state.player_by_controller_index_mut(index) {
-                *player.high_entity().position_mut() = new_position;
-                *player.entity().coordinate_mut() = new_coordinate.clone();
-                *player.entity().velocity_mut() = new_velocity;
-                if let Some(offset) =
-                    Self::update_camera(plugin_state, &old_coordinate, &new_coordinate)
-                {
-                    Self::adjust_high_entities(plugin_state, offset);
-                    Self::promote_entities_to_high(plugin_state);
-                }
-            }
-            primary_handled = keyboard || is_primary;
+        let update = keyboard || !is_primary || provided;
+        if !update {
+            return false;
         }
+        let old_coordinate = player.entity().coordinate().clone();
+        let new_coordinate =
+            Self::calculate_new_world_coordinate(plugin_state, &old_coordinate, new_position);
+        let Some(mut player) = plugin_state.player_by_controller_index_mut(index) else {
+            return false;
+        };
+        *player.high_entity().position_mut() = new_position;
+        *player.entity().coordinate_mut() = new_coordinate.clone();
+        *player.entity().velocity_mut() = new_velocity;
         plugin_state.move_entity_to_new_chunk(player_index, &old_coordinate);
-        primary_handled
+        if let Some(offset) = Self::update_camera(plugin_state, &old_coordinate, &new_coordinate) {
+            Self::adjust_high_entities(plugin_state, offset);
+            Self::promote_entities_to_high(plugin_state);
+        }
+        keyboard || is_primary
     }
 
     fn calculate_new_world_coordinate(
