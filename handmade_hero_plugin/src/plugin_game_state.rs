@@ -50,7 +50,6 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    #[allow(dead_code)]
     pub fn entity_mut(&mut self, index: StorageEntityIndex) -> Option<&mut StorageEntity> {
         self.entities.get_mut(index.0)
     }
@@ -68,7 +67,6 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    #[allow(dead_code)]
     pub fn camera_position_mut(&mut self) -> &mut WorldCoordinate {
         &mut self.camera_position
     }

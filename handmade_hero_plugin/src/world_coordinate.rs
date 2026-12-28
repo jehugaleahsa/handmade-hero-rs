@@ -223,7 +223,6 @@ impl WorldCoordinate {
 
     #[inline]
     #[must_use]
-    #[allow(dead_code)]
     pub fn elevated(&self, delta_z: i16) -> Self {
         let chunk_key = self.chunk_key.shifted(0, 0, delta_z);
         Self::new_internal(

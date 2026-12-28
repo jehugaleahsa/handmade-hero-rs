@@ -185,6 +185,7 @@ impl ApplicationPlugin {
         #[cfg(feature = "tile_render_debug")]
         let _ = Self::render_tile_debug(plugin_state, &viewport, buffer);
 
+        let primary_player_coordinate = Self::find_primary_player_coordinate(plugin_state);
         let mut simulation_region =
             SimulationRegion::build(Global, plugin_state, Self::view_center(plugin_state));
         self.update_and_render_players(
@@ -195,9 +196,11 @@ impl ApplicationPlugin {
             buffer,
             &mut simulation_region,
         );
-        // TODO: Detect when the primary player leaves the camera and update it to follow
-        // Also detect when they are in contact with stairs and change their floor.
         simulation_region.end(plugin_state);
+        if let Some(primary_player_coordinate) = primary_player_coordinate {
+            Self::update_player_z(plugin_state, &primary_player_coordinate);
+        }
+        Self::update_camera(plugin_state);
 
         #[cfg(feature = "audio_debug")]
         let _ = Self::render_audio(game_state, plugin_state, &viewport, buffer);
@@ -497,25 +500,43 @@ impl ApplicationPlugin {
         keyboard || is_primary
     }
 
-    #[allow(dead_code)]
-    fn calculate_new_world_coordinate(
-        plugin_state: &PluginGameState,
-        old_coordinate: &WorldCoordinate,
-        new_position: Vector2d<Length>,
-    ) -> WorldCoordinate {
-        let center = plugin_state.camera_position();
-        let mut new_coordinate = center.shifted(new_position);
-        if !old_coordinate.is_same_tile(&new_coordinate)
-            && chunk_generation::is_entity_kind(plugin_state, &new_coordinate, EntityKind::Stairs)
-        {
+    fn find_primary_player_coordinate(plugin_state: &PluginGameState) -> Option<WorldCoordinate> {
+        let player_index =
+            plugin_state.player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)?;
+        let player = plugin_state.entity(player_index)?;
+        Some(player.coordinate().clone())
+    }
+
+    fn update_player_z(plugin_state: &mut PluginGameState, old_coordinate: &WorldCoordinate) {
+        let Some(player_index) =
+            plugin_state.player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)
+        else {
+            return;
+        };
+        let Some(player) = plugin_state.entity(player_index) else {
+            return;
+        };
+        let new_coordinate = player.coordinate();
+        let same_tile = old_coordinate.is_same_tile(new_coordinate);
+        if same_tile {
+            return;
+        }
+        if chunk_generation::is_entity_kind(plugin_state, new_coordinate, EntityKind::Stairs) {
             let player_z = old_coordinate.chunk_key().z();
-            if player_z == 0 {
-                new_coordinate = new_coordinate.elevated(1);
+            let new_coordinate = if player_z == 0 {
+                Some(new_coordinate.elevated(1))
             } else if player_z == 1 {
-                new_coordinate = new_coordinate.elevated(-1);
+                Some(new_coordinate.elevated(-1))
+            } else {
+                None
+            };
+            if let Some(new_coordinate) = new_coordinate
+                && let Some(player) = plugin_state.entity_mut(player_index)
+            {
+                *player.coordinate_mut() = new_coordinate;
+                plugin_state.move_entity_to_new_chunk(player_index, old_coordinate);
             }
         }
-        new_coordinate
     }
 
     fn render_simulation_entities(
@@ -645,22 +666,22 @@ impl ApplicationPlugin {
         );
     }
 
-    #[allow(dead_code)]
-    fn update_camera(
-        plugin_state: &mut PluginGameState,
-        old_coordinate: &WorldCoordinate,
-        new_coordinate: &WorldCoordinate,
-    ) -> Option<Vector2d<Length>> {
-        if old_coordinate.chunk_key() == new_coordinate.chunk_key() {
-            return None;
+    fn update_camera(plugin_state: &mut PluginGameState) {
+        let Some(player_index) =
+            plugin_state.player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)
+        else {
+            return;
+        };
+        let Some(player) = plugin_state.entity(player_index) else {
+            return;
+        };
+        let new_coordinate = player.coordinate();
+        let old_camera_coordinate = plugin_state.camera_position();
+        if new_coordinate.chunk_key() == old_camera_coordinate.chunk_key() {
+            return;
         }
-        let old_camera_coordinate = plugin_state.camera_position().clone();
-        let camera_coordinate = new_coordinate.centered();
-        *plugin_state.camera_position_mut() = camera_coordinate.clone();
-
-        // All high entities are adjusted by the same offset from the old and new coordinates.
-        let offset = camera_coordinate.distance_to(&old_camera_coordinate);
-        Some(offset)
+        let new_camera_coordinate = new_coordinate.centered();
+        *plugin_state.camera_position_mut() = new_camera_coordinate.clone();
     }
 
     fn render_rectangle(
