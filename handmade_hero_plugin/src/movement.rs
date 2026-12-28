@@ -5,7 +5,7 @@ use handmade_hero_interface::{
 };
 use uom::si::{acceleration::meter_per_second_squared, time::second};
 
-use crate::{entity::StorageEntity, high_entity::HighEntity, plugin_game_state::PluginGameState};
+use crate::{entity::SimulationEntity, simulation_region::SimulationRegion};
 
 pub fn calculate_throttle(controller: &ControllerState) -> (Vector2d<f32>, bool) {
     let mut throttle = calculate_input_deltas(controller);
@@ -48,17 +48,15 @@ fn calculate_controller_delta_y(controller: &ControllerState) -> f32 {
 }
 
 pub fn find_entity_motion(
-    plugin_state: &PluginGameState,
     throttle: Vector2d<f32>,
     elapsed: Time,
-    entity: &StorageEntity,
-    high_entity: &HighEntity,
+    simulation_region: &SimulationRegion,
+    entity: &SimulationEntity,
 ) -> (Vector2d<Length>, Vector2d<Velocity>) {
     let (position_delta, velocity_delta) = calculate_deltas(entity, throttle, elapsed);
 
     let collision_result = crate::collision_detection::collide_and_slide(
-        plugin_state,
-        high_entity,
+        simulation_region,
         entity,
         position_delta,
         velocity_delta,
@@ -70,7 +68,7 @@ pub fn find_entity_motion(
 }
 
 fn calculate_deltas(
-    entity: &StorageEntity,
+    entity: &SimulationEntity,
     throttle: Vector2d<f32>,
     elapsed: Time,
 ) -> (Vector2d<Length>, Vector2d<Velocity>) {

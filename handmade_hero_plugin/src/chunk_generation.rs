@@ -277,7 +277,6 @@ mod tests {
     use crate::{
         chunk_generation::{bottom_wall, build_chunk, left_wall, right_wall, top_wall},
         chunk_key::ChunkKey,
-        high_entity::HighEntityIndex,
         plugin_game_state::PluginGameState,
         world_coordinate::WorldCoordinate,
     };
@@ -388,34 +387,5 @@ mod tests {
         let is_wall = bottom_wall(&plugin_state, chunk_key, || true);
         // Since our neighbor had a door, we should have a door.
         assert!(!is_wall);
-    }
-
-    #[test]
-    fn shares_wall_with_neighbor_that_is_no_longer_high() {
-        let mut plugin_state = PluginGameState::new();
-        let neighbor_chunk_key = ChunkKey::at_x_y_z(-1, 0, 0);
-        let (_, neighbor_new) = plugin_state
-            .world_mut()
-            .get_or_add_chunk(neighbor_chunk_key);
-        assert!(neighbor_new);
-
-        let chunk_key = ChunkKey::at_x_y_z(0, 0, 0);
-        let (_, center_new) = plugin_state.world_mut().get_or_add_chunk(chunk_key);
-        assert!(center_new);
-
-        build_chunk(
-            &mut plugin_state,
-            neighbor_chunk_key,
-            [false, false, false, false], // No doors
-        );
-
-        // The camera wandered off far enough that none of the neighbor's entities are high.
-        while plugin_state.high_entity_count() > 0 {
-            plugin_state.remove_high_entity(HighEntityIndex(0));
-        }
-
-        let is_wall = left_wall(&plugin_state, chunk_key, || false);
-        // Since our neighbor had a wall, we should have a wall.
-        assert!(is_wall);
     }
 }

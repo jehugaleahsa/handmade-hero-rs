@@ -28,14 +28,19 @@ impl EntityKind {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct StorageEntity {
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub(crate) struct EntityAttributes {
     kind: EntityKind,
-    coordinate: WorldCoordinate,
     velocity: Vector2d<Velocity>,
     collision: Option<CollisionDeltas>,
     height: Length,
     width: Length,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct StorageEntity {
+    attributes: EntityAttributes,
+    coordinate: WorldCoordinate,
 }
 
 impl StorageEntity {
@@ -47,20 +52,23 @@ impl StorageEntity {
         height: Length,
         width: Length,
     ) -> Self {
-        Self {
+        let attributes = EntityAttributes {
             kind,
-            coordinate,
             velocity: Vector2d::default(),
             collision: None,
             height,
             width,
+        };
+        Self {
+            attributes,
+            coordinate,
         }
     }
 
     #[inline]
     #[must_use]
     pub fn kind(&self) -> EntityKind {
-        self.kind
+        self.attributes.kind
     }
 
     #[inline]
@@ -77,38 +85,138 @@ impl StorageEntity {
 
     #[inline]
     #[must_use]
+    #[allow(dead_code)]
     pub fn velocity(&self) -> Vector2d<Velocity> {
-        self.velocity
+        self.attributes.velocity
     }
 
     #[inline]
     #[must_use]
+    #[allow(dead_code)]
     pub fn velocity_mut(&mut self) -> &mut Vector2d<Velocity> {
-        &mut self.velocity
+        &mut self.attributes.velocity
     }
 
     #[inline]
     #[must_use]
+    #[allow(dead_code)]
     pub fn collision(&self) -> Option<CollisionDeltas> {
-        self.collision
+        self.attributes.collision
     }
 
     #[inline]
     pub fn set_collision(&mut self, deltas: CollisionDeltas) {
-        self.collision = Some(deltas);
+        self.attributes.collision = Some(deltas);
     }
 
     #[inline]
     #[must_use]
     #[allow(unused)]
     pub fn height(&self) -> Length {
-        self.height
+        self.attributes.height
     }
 
     #[inline]
     #[must_use]
     #[allow(unused)]
     pub fn width(&self) -> Length {
-        self.width
+        self.attributes.width
+    }
+
+    #[inline]
+    pub fn update_attributes(&mut self, attributes: EntityAttributes) {
+        self.attributes = attributes;
+    }
+}
+
+#[derive(Debug)]
+pub struct SimulationEntity {
+    attributes: EntityAttributes,
+    storage_index: StorageEntityIndex,
+    position: Vector2d<Length>,
+}
+
+impl SimulationEntity {
+    #[inline]
+    #[must_use]
+    pub fn from_storage(
+        index: StorageEntityIndex,
+        entity: &StorageEntity,
+        position: Vector2d<Length>,
+    ) -> Self {
+        let attributes = entity.attributes.clone();
+        Self {
+            attributes,
+            storage_index: index,
+            position,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn kind(&self) -> EntityKind {
+        self.attributes.kind
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn position(&self) -> Vector2d<Length> {
+        self.position
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn position_mut(&mut self) -> &mut Vector2d<Length> {
+        &mut self.position
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn velocity(&self) -> Vector2d<Velocity> {
+        self.attributes.velocity
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn velocity_mut(&mut self) -> &mut Vector2d<Velocity> {
+        &mut self.attributes.velocity
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn collision(&self) -> Option<CollisionDeltas> {
+        self.attributes.collision
+    }
+
+    #[inline]
+    #[allow(dead_code)]
+    pub fn set_collision(&mut self, deltas: CollisionDeltas) {
+        self.attributes.collision = Some(deltas);
+    }
+
+    #[inline]
+    #[must_use]
+    #[allow(unused)]
+    pub fn height(&self) -> Length {
+        self.attributes.height
+    }
+
+    #[inline]
+    #[must_use]
+    #[allow(unused)]
+    pub fn width(&self) -> Length {
+        self.attributes.width
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn storage_index(&self) -> StorageEntityIndex {
+        self.storage_index
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn attributes(self) -> EntityAttributes {
+        self.attributes
     }
 }

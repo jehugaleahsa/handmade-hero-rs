@@ -1,9 +1,9 @@
 use crate::chunk_generation;
 use crate::chunk_key::ChunkKey;
 use crate::collision_deltas::CollisionDeltas;
-use crate::entity::{EntityKind, StorageEntity, StorageEntityIndex};
-use crate::high_entity::{HighEntity, HighEntityIndex};
+use crate::entity::{EntityKind, SimulationEntity, StorageEntity, StorageEntityIndex};
 use crate::image::Image;
+use crate::simulation_region::SimulationRegion;
 use crate::viewport::Viewport;
 use crate::world::World;
 use crate::world_coordinate::WorldCoordinate;
@@ -35,6 +35,7 @@ use handmade_hero_interface::units::si::time::Time;
 use handmade_hero_interface::update_render_context::UpdateRenderContext;
 use handmade_hero_interface::vector_2d::Vector2d;
 use image::ImageReader;
+use std::alloc::Global;
 use std::f32;
 use std::io::Cursor;
 use uom::num::Zero;
@@ -176,9 +177,7 @@ impl ApplicationPlugin {
 
         Self::detect_controllers(plugin_state, input_state, buffer);
 
-        if Self::ensure_chunks(plugin_state, &viewport) {
-            Self::promote_entities_to_high(plugin_state);
-        }
+        let _ = Self::ensure_chunks(plugin_state, &viewport);
 
         #[cfg(not(feature = "tile_render_debug"))]
         let _ = Self::render_floor(&viewport, buffer);
@@ -186,7 +185,19 @@ impl ApplicationPlugin {
         #[cfg(feature = "tile_render_debug")]
         let _ = Self::render_tile_debug(plugin_state, &viewport, buffer);
 
-        self.update_and_render_players(game_state, input_state, plugin_state, &viewport, buffer);
+        let mut simulation_region =
+            SimulationRegion::build(Global, plugin_state, Self::view_center(plugin_state));
+        self.update_and_render_players(
+            game_state,
+            input_state,
+            plugin_state,
+            &viewport,
+            buffer,
+            &mut simulation_region,
+        );
+        // TODO: Detect when the primary player leaves the camera and update it to follow
+        // Also detect when they are in contact with stairs and change their floor.
+        simulation_region.end(plugin_state);
 
         #[cfg(feature = "audio_debug")]
         let _ = Self::render_audio(game_state, plugin_state, &viewport, buffer);
@@ -266,8 +277,7 @@ impl ApplicationPlugin {
         back_buffer: &BackBuffer,
     ) -> StorageEntityIndex {
         let player = Self::create_player(plugin_state, back_buffer);
-        let center = Self::view_center(plugin_state).clone();
-        plugin_state.add_entity_as_high(player, &center)
+        plugin_state.add_entity(player)
     }
 
     fn create_player(plugin_state: &PluginGameState, back_buffer: &BackBuffer) -> StorageEntity {
@@ -415,12 +425,19 @@ impl ApplicationPlugin {
         plugin_state: &mut PluginGameState,
         viewport: &Viewport,
         buffer: &mut BackBuffer,
+        simulation_region: &mut SimulationRegion,
     ) {
         let mut primary_handled = false;
         for (index, controller) in input_state.controllers().enumerate() {
             if controller.enabled() {
                 let index = index + 1; // 0 is reserved for the keyboard!
-                let handled = Self::update_player(game_state, plugin_state, controller, index);
+                let handled = Self::update_player(
+                    game_state,
+                    plugin_state,
+                    index,
+                    controller,
+                    simulation_region,
+                );
                 primary_handled |= handled;
             }
         }
@@ -430,71 +447,57 @@ impl ApplicationPlugin {
             let _ = Self::update_player(
                 game_state,
                 plugin_state,
-                keyboard,
                 PluginGameState::KEYBOARD_INDEX,
+                keyboard,
+                simulation_region,
             );
         }
-        self.render_high_entities(plugin_state, viewport, buffer);
+        self.render_simulation_entities(plugin_state, viewport, buffer, simulation_region);
     }
 
     fn update_player(
         game_state: &GameState,
         plugin_state: &mut PluginGameState,
+        controller_index: usize,
         controller: &ControllerState,
-        index: usize,
+        simulation_region: &mut SimulationRegion,
     ) -> bool {
         Self::update_zoom(game_state, plugin_state, controller);
-        let Some(player_index) = plugin_state.player_index_by_controller_index(index) else {
+        let Some(player_index) = plugin_state.player_index_by_controller_index(controller_index)
+        else {
             return false;
         };
-        let Some(entity) = plugin_state.entity(player_index) else {
-            return false;
-        };
-        let Some(high_entity_index) = plugin_state.find_high_entity_index(player_index) else {
-            return false;
-        };
-        let Some(high_entity) = plugin_state.high_entity(high_entity_index) else {
+        let Some(entity) = simulation_region.entity(player_index) else {
             return false;
         };
         let (throttle, provided) = crate::movement::calculate_throttle(controller);
         let (new_position, new_velocity) = crate::movement::find_entity_motion(
-            plugin_state,
             throttle,
             game_state.frame_duration(),
+            simulation_region,
             entity,
-            high_entity,
         );
         // Render non-primary players immediately. Only render the primary
         // player if input was provided. Otherwise, fallback to the keyboard.
         // This prevents double movement for the primary player.
         let is_primary = plugin_state
             .primary_controller_index()
-            .is_some_and(|pi| pi == index);
+            .is_some_and(|pi| pi == controller_index);
         let keyboard = controller.keyboard();
         let update = keyboard || !is_primary || provided;
         if !update {
             return false;
         }
-        let old_coordinate = entity.coordinate().clone();
-        let new_coordinate =
-            Self::calculate_new_world_coordinate(plugin_state, &old_coordinate, new_position);
-        let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) else {
+
+        let Some(entity) = simulation_region.entity_mut(player_index) else {
             return false;
         };
-        *high_entity.position_mut() = new_position;
-        let Some(entity) = plugin_state.entity_mut(player_index) else {
-            return false;
-        };
-        *entity.coordinate_mut() = new_coordinate.clone();
+        *entity.position_mut() = new_position;
         *entity.velocity_mut() = new_velocity;
-        plugin_state.move_entity_to_new_chunk(player_index, &old_coordinate);
-        if let Some(offset) = Self::update_camera(plugin_state, &old_coordinate, &new_coordinate) {
-            Self::adjust_high_entities(plugin_state, offset);
-            Self::promote_entities_to_high(plugin_state);
-        }
         keyboard || is_primary
     }
 
+    #[allow(dead_code)]
     fn calculate_new_world_coordinate(
         plugin_state: &PluginGameState,
         old_coordinate: &WorldCoordinate,
@@ -515,13 +518,14 @@ impl ApplicationPlugin {
         new_coordinate
     }
 
-    fn render_high_entities(
+    fn render_simulation_entities(
         &self,
         plugin_state: &PluginGameState,
         viewport: &Viewport,
         buffer: &mut BackBuffer,
+        simulation_region: &SimulationRegion,
     ) {
-        let mut sorted_entities: Vec<&HighEntity> = plugin_state.high_entities().collect();
+        let mut sorted_entities: Vec<&SimulationEntity> = simulation_region.entities().collect();
         sorted_entities.sort_by(|x, y| {
             x.position()
                 .y()
@@ -529,39 +533,32 @@ impl ApplicationPlugin {
                 .unwrap()
                 .reverse()
         });
-        let z = Self::view_center(plugin_state).chunk_key().z();
-        for high_entity in sorted_entities {
-            if let Some(entity) = plugin_state.entity(high_entity.index()) {
-                if entity.coordinate().chunk_key().z() != z {
-                    // Only render entities in the current layer
-                    continue;
+        for entity in sorted_entities {
+            match entity.kind() {
+                EntityKind::Player => {
+                    self.render_player(viewport, buffer, entity.position());
                 }
-                match entity.kind() {
-                    EntityKind::Player => {
-                        self.render_player(viewport, buffer, *high_entity.position());
-                    }
-                    EntityKind::Stairs => {
-                        let color = Color::from_rgb(0xAA, 0xAA, 0xAA);
-                        Self::render_tile(
-                            viewport,
-                            buffer,
-                            plugin_state.world(),
-                            high_entity,
-                            color,
-                        );
-                    }
-                    EntityKind::Wall => {
-                        let color = Color::from_rgb(0xFF, 0xFF, 0xFF);
-                        Self::render_tile(
-                            viewport,
-                            buffer,
-                            plugin_state.world(),
-                            high_entity,
-                            color,
-                        );
-                    }
-                    EntityKind::None => unreachable!("Attempt to render a non-existant entity"),
+                EntityKind::Stairs => {
+                    let color = Color::from_rgb(0xAA, 0xAA, 0xAA);
+                    Self::render_tile(
+                        viewport,
+                        buffer,
+                        plugin_state.world(),
+                        entity.position(),
+                        color,
+                    );
                 }
+                EntityKind::Wall => {
+                    let color = Color::from_rgb(0xFF, 0xFF, 0xFF);
+                    Self::render_tile(
+                        viewport,
+                        buffer,
+                        plugin_state.world(),
+                        entity.position(),
+                        color,
+                    );
+                }
+                EntityKind::None => unreachable!("Attempt to render a non-existant entity"),
             }
         }
     }
@@ -570,10 +567,10 @@ impl ApplicationPlugin {
         viewport: &Viewport,
         buffer: &mut BackBuffer,
         world: &World,
-        high_entity: &HighEntity,
+        position: Vector2d<Length>,
         color: Color<u8>,
     ) {
-        let [x, y] = high_entity.position().values();
+        let [x, y] = position.values();
         let center = Point2d::from_x_y(x, y);
         let tile_size = world.tile_size();
         let rectangle = Rectangle::from_center_height_width(center, tile_size, tile_size);
@@ -648,6 +645,7 @@ impl ApplicationPlugin {
         );
     }
 
+    #[allow(dead_code)]
     fn update_camera(
         plugin_state: &mut PluginGameState,
         old_coordinate: &WorldCoordinate,
@@ -663,73 +661,6 @@ impl ApplicationPlugin {
         // All high entities are adjusted by the same offset from the old and new coordinates.
         let offset = camera_coordinate.distance_to(&old_camera_coordinate);
         Some(offset)
-    }
-
-    fn adjust_high_entities(plugin_state: &mut PluginGameState, offset: Vector2d<Length>) {
-        let center = Self::view_center(plugin_state).clone();
-        let curtain = Self::calculate_camera_curtain(plugin_state);
-        // Update the camera-relative positions when entering a new chunk
-        let mut index = 0;
-        while index < plugin_state.high_entity_count() {
-            let high_entity_index = HighEntityIndex(index);
-            if Self::is_high_entity_in_curtiain(
-                plugin_state,
-                high_entity_index,
-                curtain,
-                center.chunk_key().z(),
-            ) {
-                if let Some(high_entity) = plugin_state.high_entity_mut(high_entity_index) {
-                    *high_entity.position_mut() += offset;
-                }
-                index += 1;
-            } else {
-                // The entity's coordinate needs no update here - it's already current.
-                plugin_state.remove_high_entity(high_entity_index);
-            }
-        }
-    }
-
-    fn is_high_entity_in_curtiain(
-        plugin_state: &PluginGameState,
-        high_entity_index: HighEntityIndex,
-        curtain: Rectangle<Length>,
-        z: i16,
-    ) -> bool {
-        let Some(high_entity) = plugin_state.high_entity(high_entity_index) else {
-            return false;
-        };
-        let Some(entity) = plugin_state.entity(high_entity.index()) else {
-            return false;
-        };
-        if entity.coordinate().chunk_key().z() != z {
-            return false;
-        }
-        let position = *high_entity.position();
-        let [x, y] = position.values();
-        let point = Point2d::from_x_y(x, y);
-        curtain.contains_point(point)
-    }
-
-    fn promote_entities_to_high(plugin_state: &mut PluginGameState) {
-        let center = Self::view_center(plugin_state).clone();
-        let curtain = Self::calculate_camera_curtain(plugin_state);
-        let max_width = curtain.width() / 2.0;
-        let max_height = curtain.height() / 2.0;
-        let min_chunk = center.shifted(Vector2d::from(curtain.bottom_left()));
-        let max_chunk = center.shifted(Vector2d::from(curtain.top_right()));
-        for chunk_y in min_chunk.chunk_key().y()..=max_chunk.chunk_key().y() {
-            for chunk_x in min_chunk.chunk_key().x()..=max_chunk.chunk_key().x() {
-                let chunk_key = ChunkKey::at_x_y_z(chunk_x, chunk_y, center.chunk_key().z());
-                plugin_state.make_high_entities(&center, chunk_key, max_width, max_height);
-            }
-        }
-    }
-
-    fn calculate_camera_curtain(plugin_state: &PluginGameState) -> Rectangle<Length> {
-        let tile_size = plugin_state.world().tile_size();
-        let max_height = tile_size * f32::from(plugin_state.world().rows()) * 1.5;
-        let max_width = tile_size * f32::from(plugin_state.world().columns()) * 1.5;
-        Rectangle::new(-max_height, -max_width, max_height * 2.0, max_width * 2.0)
     }
 
     fn render_rectangle(
@@ -1021,44 +952,5 @@ impl Application for ApplicationPlugin {
             Self::write_sound_direct(game_state, plugin_state, samples);
             Self::capture_audio_flip(game_state, plugin_state);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::{
-        application_plugin::ApplicationPlugin,
-        chunk_key::ChunkKey,
-        entity::{EntityKind, StorageEntity},
-        plugin_game_state::PluginGameState,
-        world_coordinate::WorldCoordinate,
-    };
-
-    #[test]
-    fn demoting_an_entity_on_another_floor_leaves_it_where_it_was() {
-        let mut plugin_state = PluginGameState::new();
-        let tile_size = plugin_state.world().tile_size();
-        let old_camera = plugin_state.camera_position().clone();
-        // A wall one floor above the camera, three tiles to its right.
-        let wall_coordinate = old_camera.shifted_tiles(3, 0).elevated(1);
-        let wall = StorageEntity::new(
-            EntityKind::Wall,
-            wall_coordinate.clone(),
-            tile_size,
-            tile_size,
-        );
-        let wall_index = plugin_state.add_entity_as_high(wall, &old_camera);
-
-        // The camera moves far enough away that the wall stops being high.
-        let far_chunk = ChunkKey::at_x_y_z(3, 0, 0);
-        let new_camera = WorldCoordinate::new(plugin_state.world(), far_chunk).centered();
-        *plugin_state.camera_position_mut() = new_camera.clone();
-        let offset = new_camera.distance_to(&old_camera);
-        ApplicationPlugin::adjust_high_entities(&mut plugin_state, offset);
-
-        assert_eq!(plugin_state.find_high_entity_index(wall_index), None);
-        let coordinate = plugin_state.entity(wall_index).unwrap().coordinate();
-        assert_eq!(coordinate.chunk_key(), wall_coordinate.chunk_key());
-        assert!(coordinate.is_same_tile(&wall_coordinate));
     }
 }

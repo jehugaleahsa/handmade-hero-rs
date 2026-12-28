@@ -1,22 +1,17 @@
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
+use crate::chunk_key::ChunkKey;
 use crate::entity::{StorageEntity, StorageEntityIndex};
-use crate::high_entity::HighEntityIndex;
 use crate::plugin_audio_state::PluginAudioState;
 use crate::world::World;
 use crate::world_coordinate::WorldCoordinate;
-use crate::{chunk_key::ChunkKey, high_entity::HighEntity};
 use handmade_hero_interface::units::si::length::Length;
-use handmade_hero_interface::vector_2d::Vector2d;
 use serde::{Deserialize, Serialize};
 use uom::si::length::meter;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PluginGameState {
     entities: Vec<StorageEntity>,
-    high_entities: Vec<HighEntity>,
-    high_entity_lookup: HashMap<StorageEntityIndex, HighEntityIndex>,
     world: World,
     camera_position: WorldCoordinate,
     audio: PluginAudioState,
@@ -37,8 +32,6 @@ impl PluginGameState {
         let camera_position = WorldCoordinate::new(&world, current_chunk_key).centered();
         Self {
             entities: Vec::new(),
-            high_entities: Vec::new(),
-            high_entity_lookup: HashMap::new(),
             world,
             camera_position,
             audio: PluginAudioState::new(),
@@ -69,56 +62,13 @@ impl PluginGameState {
 
     #[inline]
     #[must_use]
-    pub fn high_entity(&self, index: HighEntityIndex) -> Option<&HighEntity> {
-        self.high_entities.get(index.0)
-    }
-
-    #[inline]
-    #[must_use]
-    #[allow(dead_code)]
-    pub fn high_entity_mut(&mut self, index: HighEntityIndex) -> Option<&mut HighEntity> {
-        self.high_entities.get_mut(index.0)
-    }
-
-    #[inline]
-    pub fn high_entities(&self) -> impl Iterator<Item = &HighEntity> {
-        self.high_entities.iter()
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn high_entity_count(&self) -> usize {
-        self.high_entities.len()
-    }
-
-    #[inline]
-    pub fn remove_high_entity(&mut self, index: HighEntityIndex) {
-        let removed = self.high_entities.swap_remove(index.0);
-        self.high_entity_lookup.remove(&removed.index());
-        // `swap_remove` fills the gap with the last high entity, whose lookup entry still
-        // names the slot it was moved out of.
-        if let Some(moved) = self.high_entities.get(index.0) {
-            self.high_entity_lookup.insert(moved.index(), index);
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn find_high_entity_index(
-        &self,
-        entity_index: StorageEntityIndex,
-    ) -> Option<HighEntityIndex> {
-        self.high_entity_lookup.get(&entity_index).copied()
-    }
-
-    #[inline]
-    #[must_use]
     pub fn camera_position(&self) -> &WorldCoordinate {
         &self.camera_position
     }
 
     #[inline]
     #[must_use]
+    #[allow(dead_code)]
     pub fn camera_position_mut(&mut self) -> &mut WorldCoordinate {
         &mut self.camera_position
     }
@@ -205,74 +155,6 @@ impl PluginGameState {
         index
     }
 
-    /// Adds an entity, makes it high, and returns its entity index.
-    pub fn add_entity_as_high(
-        &mut self,
-        entity: StorageEntity,
-        center: &WorldCoordinate,
-    ) -> StorageEntityIndex {
-        let index = self.add_entity(entity);
-        self.make_high_entity_relative_to(index, center);
-        index
-    }
-
-    fn make_high_entity_relative_to(
-        &mut self,
-        entity_index: StorageEntityIndex,
-        center: &WorldCoordinate,
-    ) -> HighEntityIndex {
-        let entity = &self.entities[entity_index.0];
-        let position = center.distance_to(entity.coordinate());
-        self.make_high_entity(entity_index, position)
-    }
-
-    pub fn make_high_entities(
-        &mut self,
-        center: &WorldCoordinate,
-        chunk_key: ChunkKey,
-        max_width: Length,
-        max_height: Length,
-    ) {
-        let Some(chunk) = self.world.get_chunk(chunk_key) else {
-            return;
-        };
-        for entity_index in chunk.entity_indexes() {
-            let Some(entity) = self.entities.get(entity_index.0) else {
-                continue;
-            };
-            let distance = center.distance_to(entity.coordinate());
-            if distance.x().abs() > max_width || distance.y().abs() > max_height {
-                continue;
-            }
-            match self.high_entity_lookup.entry(entity_index) {
-                Entry::Vacant(entry) => {
-                    let high_entity = HighEntity::new(entity_index, distance);
-                    let high_entity_index = HighEntityIndex(self.high_entities.len());
-                    self.high_entities.push(high_entity);
-                    entry.insert(high_entity_index);
-                }
-                Entry::Occupied(_) => {}
-            }
-        }
-    }
-
-    fn make_high_entity(
-        &mut self,
-        entity_index: StorageEntityIndex,
-        position: Vector2d<Length>,
-    ) -> HighEntityIndex {
-        match self.high_entity_lookup.entry(entity_index) {
-            Entry::Occupied(e) => *e.get(),
-            Entry::Vacant(e) => {
-                let high_entity = HighEntity::new(entity_index, position);
-                let high_entity_index = HighEntityIndex(self.high_entities.len());
-                self.high_entities.push(high_entity);
-                e.insert(high_entity_index);
-                high_entity_index
-            }
-        }
-    }
-
     pub fn move_entity_to_new_chunk(
         &mut self,
         entity_index: StorageEntityIndex,
@@ -318,68 +200,5 @@ impl PluginGameState {
     #[inline]
     pub fn set_zoom(&mut self, value: f32) {
         self.zoom = value;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::{
-        chunk_key::ChunkKey,
-        entity::{EntityKind, StorageEntity, StorageEntityIndex},
-        plugin_game_state::PluginGameState,
-        world_coordinate::WorldCoordinate,
-    };
-
-    /// Adds a wall as a high entity and returns its entity index.
-    fn add_wall(plugin_state: &mut PluginGameState) -> StorageEntityIndex {
-        let tile_size = plugin_state.world().tile_size();
-        let key = ChunkKey::at_x_y_z(0, 0, 0);
-        let coordinate = WorldCoordinate::new(plugin_state.world(), key);
-        let wall = StorageEntity::new(EntityKind::Wall, coordinate, tile_size, tile_size);
-        let camera = plugin_state.camera_position().clone();
-        plugin_state.add_entity_as_high(wall, &camera)
-    }
-
-    #[test]
-    fn removing_a_high_entity_keeps_the_lookup_in_step() {
-        let mut plugin_state = PluginGameState::new();
-        let first = add_wall(&mut plugin_state);
-        let middle = add_wall(&mut plugin_state);
-        let last = add_wall(&mut plugin_state);
-        let removed_slot = plugin_state.find_high_entity_index(first).unwrap();
-
-        plugin_state.remove_high_entity(removed_slot);
-
-        // The removed entity is no longer high, so it can be promoted again later.
-        assert_eq!(plugin_state.find_high_entity_index(first), None);
-        // Every remaining entity's lookup entry leads back to its own high entity, including
-        // the one that was moved to fill the gap.
-        for entity_index in [middle, last] {
-            let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
-            let high_entity = plugin_state.high_entity(high_index).unwrap();
-            assert_eq!(high_entity.index(), entity_index);
-        }
-    }
-
-    #[test]
-    fn controller_still_finds_its_player_after_another_entity_is_demoted() {
-        let mut plugin_state = PluginGameState::new();
-        let wall = add_wall(&mut plugin_state);
-
-        let tile_size = plugin_state.world().tile_size();
-        let camera = plugin_state.camera_position().clone();
-        let player = StorageEntity::new(EntityKind::Player, camera.clone(), tile_size, tile_size);
-        let player_index = plugin_state.add_entity_as_high(player, &camera);
-        plugin_state.map_controller_to_player_index(PluginGameState::KEYBOARD_INDEX, player_index);
-
-        // The player is the last high entity, so it gets moved into the wall's slot.
-        let wall_slot = plugin_state.find_high_entity_index(wall).unwrap();
-        plugin_state.remove_high_entity(wall_slot);
-
-        let player_index = plugin_state
-            .player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)
-            .unwrap();
-        let player = plugin_state.entity(player_index).unwrap();
-        assert_eq!(player.kind(), EntityKind::Player);
     }
 }

@@ -4,8 +4,9 @@ use handmade_hero_interface::{
 };
 
 use crate::{
-    collision_deltas::CollisionDeltas, entity::StorageEntity, high_entity::HighEntity,
-    plugin_game_state::PluginGameState,
+    collision_deltas::CollisionDeltas,
+    entity::{SimulationEntity, StorageEntityIndex},
+    simulation_region::SimulationRegion,
 };
 use uom::{
     num_traits::Zero,
@@ -41,13 +42,12 @@ impl CollisionResult {
 }
 
 pub fn collide_and_slide(
-    plugin_state: &PluginGameState,
-    high_entity: &HighEntity,
-    entity: &StorageEntity,
+    simulation_region: &SimulationRegion,
+    entity: &SimulationEntity,
     distance: Vector2d<Length>,
     velocity_delta: Vector2d<Velocity>,
 ) -> CollisionResult {
-    let mut new_position = *high_entity.position();
+    let mut new_position = entity.position();
     let mut remaining_distance = distance;
     let mut new_velocity = entity.velocity() + velocity_delta;
     let collision_deltas = entity.collision().unwrap_or_default();
@@ -55,9 +55,8 @@ pub fn collide_and_slide(
 
     for _ in 0..MAX_SLIDE_ITERATIONS {
         let (next_position, wall_normal, next_collided_with) = detect_collision(
-            plugin_state,
+            simulation_region,
             entity,
-            high_entity,
             new_position,
             remaining_distance,
             collision_deltas,
@@ -82,30 +81,26 @@ pub fn collide_and_slide(
 
 /// Moves an entity `distance` from `start`, stopping just short of the first wall it touches.
 fn detect_collision(
-    plugin_state: &PluginGameState,
-    moving_entity: &StorageEntity,
-    moving_high_entity: &HighEntity,
+    simulation_region: &SimulationRegion,
+    moving_entity: &SimulationEntity,
     starting: Vector2d<Length>,
     distance: Vector2d<Length>,
     collision_deltas: CollisionDeltas,
-) -> (Vector2d<Length>, Vector2d<Ratio>, Option<usize>) {
+) -> (
+    Vector2d<Length>,
+    Vector2d<Ratio>,
+    Option<StorageEntityIndex>,
+) {
     let mut min_percent = 1.0;
     // Stays zero when nothing is hit, which leaves the velocity and remaining distance untouched.
     let mut wall_normal = to_wall_normal(0.0, 0.0);
     let mut collided_with = None;
-    for (high_entity_index, high_entity) in plugin_state.high_entities().enumerate() {
-        if std::ptr::eq(moving_high_entity, high_entity) {
+    for collision_entity in simulation_region.entities() {
+        if std::ptr::eq(moving_entity, collision_entity) {
             // Don't collision detect with yourself!
             continue;
         }
-        let Some(entity) = plugin_state.entity(high_entity.index()) else {
-            continue;
-        };
-        // Entities on other floors are not in the way.
-        if entity.coordinate().chunk_key().z() != moving_entity.coordinate().chunk_key().z() {
-            continue;
-        }
-        let Some(collision) = entity.collision() else {
+        let Some(collision) = collision_entity.collision() else {
             continue;
         };
 
@@ -122,7 +117,7 @@ fn detect_collision(
         let max_y = collision.top - collision_deltas.bottom;
         let max_corner = Vector2d::from_x_y(max_x, max_y);
 
-        let relative = starting - *high_entity.position();
+        let relative = starting - collision_entity.position();
 
         // The vertical walls are tested along x. The horizontal walls swap the axes so the
         // same test runs along y.
@@ -143,14 +138,14 @@ fn detect_collision(
         ) {
             min_percent = new_min_percent;
             wall_normal = to_wall_normal(-1.0, 0.0);
-            collided_with = Some(high_entity_index);
+            collided_with = Some(collision_entity.storage_index());
         }
         if let Some(new_min_percent) =
             test_wall(max_corner.x(), 1.0, y_span, relative, distance, min_percent)
         {
             min_percent = new_min_percent;
             wall_normal = to_wall_normal(1.0, 0.0);
-            collided_with = Some(high_entity_index);
+            collided_with = Some(collision_entity.storage_index());
         }
         if let Some(new_min_percent) = test_wall(
             min_corner.y(),
@@ -162,7 +157,7 @@ fn detect_collision(
         ) {
             min_percent = new_min_percent;
             wall_normal = to_wall_normal(0.0, -1.0);
-            collided_with = Some(high_entity_index);
+            collided_with = Some(collision_entity.storage_index());
         }
         if let Some(new_min_percent) = test_wall(
             max_corner.y(),
@@ -174,7 +169,7 @@ fn detect_collision(
         ) {
             min_percent = new_min_percent;
             wall_normal = to_wall_normal(0.0, 1.0);
-            collided_with = Some(high_entity_index);
+            collided_with = Some(collision_entity.storage_index());
         }
     }
     // Stopping exactly on a wall risks floating-point rounding placing the entity inside it on
@@ -238,6 +233,8 @@ fn to_wall_normal(x: f32, y: f32) -> Vector2d<Ratio> {
 
 #[cfg(test)]
 mod tests {
+    use std::alloc::Global;
+
     use handmade_hero_interface::{units::si::length::Length, vector_2d::Vector2d};
     use uom::si::length::meter;
 
@@ -248,6 +245,7 @@ mod tests {
         collision_detection::{MAX_PENETRATION_METERS, collide_and_slide},
         entity::{EntityKind, StorageEntity, StorageEntityIndex},
         plugin_game_state::PluginGameState,
+        simulation_region::SimulationRegion,
     };
 
     const PLAYER_TOP_METERS: f32 = 0.1;
@@ -268,11 +266,6 @@ mod tests {
         let key = ChunkKey::at_x_y_z(0, 0, 0);
         plugin_state.world_mut().get_or_add_chunk(key);
         chunk_generation::initialize_chunk(plugin_state, key);
-        let center = plugin_state.camera_position().clone();
-        let tile_size = plugin_state.world().tile_size();
-        let max_width = tile_size * f32::from(plugin_state.world().columns());
-        let max_height = tile_size * f32::from(plugin_state.world().rows());
-        plugin_state.make_high_entities(&center, key, max_width, max_height);
         add_player(plugin_state, offset)
     }
 
@@ -292,7 +285,7 @@ mod tests {
             right: Length::new::<meter>(PLAYER_HALF_WIDTH_METERS),
         };
         player.set_collision(collision_deltas);
-        plugin_state.add_entity_as_high(player, &camera)
+        plugin_state.add_entity(player)
     }
 
     /// Puts two players in an otherwise empty world, `first` and `second` from the camera,
@@ -319,19 +312,12 @@ mod tests {
                 right: Length::new::<meter>(PLAYER_HALF_WIDTH_METERS),
             };
             player.set_collision(collision_deltas);
-            entity_indexes.push(plugin_state.add_entity_as_high(player, &camera));
+            entity_indexes.push(plugin_state.add_entity(player));
         }
+        let region = SimulationRegion::build(Global, &plugin_state, &camera);
         let entity_index = entity_indexes[0];
-        let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
-        let high_entity = plugin_state.high_entity(high_index).unwrap();
-        let entity = plugin_state.entity(entity_index).unwrap();
-        let result = collide_and_slide(
-            &plugin_state,
-            high_entity,
-            entity,
-            distance,
-            Vector2d::default(),
-        );
+        let entity = region.entity(entity_index).unwrap();
+        let result = collide_and_slide(&region, entity, distance, Vector2d::default());
         result.new_position()
     }
 
@@ -380,14 +366,13 @@ mod tests {
         let limit = top_wall_limit(&plugin_state);
         let start_y = limit.get::<meter>() - 0.05;
         let entity_index = add_player_to_room(&mut plugin_state, meters(5.6, start_y));
-        let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
-        let high_entity = plugin_state.high_entity(high_index).unwrap();
-        let entity = plugin_state.entity(entity_index).unwrap();
 
+        let simulation_region =
+            SimulationRegion::build(Global, &plugin_state, plugin_state.camera_position());
+        let simulation_entity = simulation_region.entity(entity_index).unwrap();
         let result = collide_and_slide(
-            &plugin_state,
-            high_entity,
-            entity,
+            &simulation_region,
+            simulation_entity,
             meters(-0.1, 0.1),
             Vector2d::default(),
         );
@@ -444,7 +429,7 @@ mod tests {
             right: half_tile_size,
         };
         wall.set_collision(collision_deltas);
-        plugin_state.add_entity_as_high(wall, &camera);
+        plugin_state.add_entity(wall);
     }
 
     #[test]
@@ -467,14 +452,13 @@ mod tests {
         // Half the move reaches the underside. The seam is 0.05% of the move further on.
         let start = meters(seam - step * 0.5005, underside - step * 0.5);
         let entity_index = add_player(&mut plugin_state, start);
-        let high_index = plugin_state.find_high_entity_index(entity_index).unwrap();
-        let high_entity = plugin_state.high_entity(high_index).unwrap();
-        let entity = plugin_state.entity(entity_index).unwrap();
 
+        let simulation_region =
+            SimulationRegion::build(Global, &plugin_state, plugin_state.camera_position());
+        let simulation_entity = simulation_region.entity(entity_index).unwrap();
         let result = collide_and_slide(
-            &plugin_state,
-            high_entity,
-            entity,
+            &simulation_region,
+            simulation_entity,
             meters(step, step),
             Vector2d::default(),
         );
