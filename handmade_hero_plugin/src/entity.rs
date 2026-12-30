@@ -134,6 +134,7 @@ pub struct SimulationEntity {
     attributes: EntityAttributes,
     storage_index: StorageEntityIndex,
     position: Vector2d<Length>,
+    delta_z: i16,
 }
 
 impl SimulationEntity {
@@ -149,6 +150,7 @@ impl SimulationEntity {
             attributes,
             storage_index: index,
             position,
+            delta_z: 0,
         }
     }
 
@@ -168,6 +170,18 @@ impl SimulationEntity {
     #[must_use]
     pub fn position_mut(&mut self) -> &mut Vector2d<Length> {
         &mut self.position
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn delta_z(&self) -> i16 {
+        self.delta_z
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn delta_z_mut(&mut self) -> &mut i16 {
+        &mut self.delta_z
     }
 
     #[inline]

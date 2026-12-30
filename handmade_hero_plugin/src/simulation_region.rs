@@ -66,6 +66,12 @@ impl<A: Allocator> SimulationRegion<A> {
         }
     }
 
+    #[inline]
+    #[must_use]
+    pub fn center(&self) -> &WorldCoordinate {
+        &self.center
+    }
+
     fn calculate_curtain(world: &World) -> Rectangle<Length> {
         let tile_size = world.tile_size();
         let max_height = tile_size * f32::from(world.rows()) * 1.5;
@@ -125,7 +131,9 @@ impl<A: Allocator> SimulationRegion<A> {
                 continue;
             };
             let old_coordinate = entity.coordinate().clone();
-            *entity.coordinate_mut() = self.center.shifted(simulation_entity.position());
+            let new_coordinate = self.center.shifted(simulation_entity.position());
+            let new_coordinate = new_coordinate.elevated(simulation_entity.delta_z());
+            *entity.coordinate_mut() = new_coordinate;
             entity.update_attributes(simulation_entity.attributes());
             plugin_game_state.move_entity_to_new_chunk(entity_index, &old_coordinate);
         }

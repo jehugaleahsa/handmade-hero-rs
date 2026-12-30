@@ -185,7 +185,6 @@ impl ApplicationPlugin {
         #[cfg(feature = "tile_render_debug")]
         let _ = Self::render_tile_debug(plugin_state, &viewport, buffer);
 
-        let primary_player_coordinate = Self::find_primary_player_coordinate(plugin_state);
         let mut simulation_region =
             SimulationRegion::build(Global, plugin_state, Self::view_center(plugin_state));
         self.update_and_render_players(
@@ -197,9 +196,6 @@ impl ApplicationPlugin {
             &mut simulation_region,
         );
         simulation_region.end(plugin_state);
-        if let Some(primary_player_coordinate) = primary_player_coordinate {
-            Self::update_player_z(plugin_state, &primary_player_coordinate);
-        }
         Self::update_camera(plugin_state);
 
         #[cfg(feature = "audio_debug")]
@@ -495,47 +491,49 @@ impl ApplicationPlugin {
         let Some(entity) = simulation_region.entity_mut(player_index) else {
             return false;
         };
+        let old_position = entity.position();
         *entity.position_mut() = new_position;
         *entity.velocity_mut() = new_velocity;
+        if (keyboard || is_primary)
+            && let Some(delta_z) = Self::find_player_delta_z(
+                plugin_state,
+                simulation_region,
+                old_position,
+                new_position,
+            )
+            && let Some(entity) = simulation_region.entity_mut(player_index)
+        {
+            *entity.delta_z_mut() = delta_z;
+        }
+
         keyboard || is_primary
     }
 
-    fn find_primary_player_coordinate(plugin_state: &PluginGameState) -> Option<WorldCoordinate> {
-        let player_index =
-            plugin_state.player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)?;
-        let player = plugin_state.entity(player_index)?;
-        Some(player.coordinate().clone())
-    }
-
-    fn update_player_z(plugin_state: &mut PluginGameState, old_coordinate: &WorldCoordinate) {
-        let Some(player_index) =
-            plugin_state.player_index_by_controller_index(PluginGameState::KEYBOARD_INDEX)
-        else {
-            return;
-        };
-        let Some(player) = plugin_state.entity(player_index) else {
-            return;
-        };
-        let new_coordinate = player.coordinate();
-        let same_tile = old_coordinate.is_same_tile(new_coordinate);
-        if same_tile {
-            return;
+    fn find_player_delta_z(
+        plugin_state: &mut PluginGameState,
+        simulation_region: &SimulationRegion,
+        old_position: Vector2d<Length>,
+        new_position: Vector2d<Length>,
+    ) -> Option<i16> {
+        if old_position == new_position {
+            return None;
         }
-        if chunk_generation::is_entity_kind(plugin_state, new_coordinate, EntityKind::Stairs) {
-            let player_z = old_coordinate.chunk_key().z();
-            let new_coordinate = if player_z == 0 {
-                Some(new_coordinate.elevated(1))
-            } else if player_z == 1 {
-                Some(new_coordinate.elevated(-1))
-            } else {
-                None
-            };
-            if let Some(new_coordinate) = new_coordinate
-                && let Some(player) = plugin_state.entity_mut(player_index)
-            {
-                *player.coordinate_mut() = new_coordinate;
-                plugin_state.move_entity_to_new_chunk(player_index, old_coordinate);
-            }
+        let old_coordinate = simulation_region.center().shifted(old_position);
+        let new_coordinate = simulation_region.center().shifted(new_position);
+        let same_tile = old_coordinate.is_same_tile(&new_coordinate);
+        if same_tile {
+            return None;
+        }
+        if !chunk_generation::is_entity_kind(plugin_state, &new_coordinate, EntityKind::Stairs) {
+            return None;
+        }
+        let player_z = old_coordinate.chunk_key().z();
+        if player_z == 0 {
+            Some(1)
+        } else if player_z == 1 {
+            Some(-1)
+        } else {
+            None
         }
     }
 
